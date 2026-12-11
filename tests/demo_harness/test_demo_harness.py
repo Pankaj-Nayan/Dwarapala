@@ -338,7 +338,7 @@ def test_root_redirect_and_demo_family_approval_fallback(
 
     redir = client.get("/", follow_redirects=False)
     assert redir.status_code in (302, 307)
-    assert redir.headers["location"] == "/app/"
+    assert redir.headers["location"] == "/app/landing.html"
 
     pend = client.post(
         "/demo/run",
