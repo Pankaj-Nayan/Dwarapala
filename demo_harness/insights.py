@@ -103,6 +103,8 @@ def entry_detail(rec: AuditRecord, tags: Tags) -> dict[str, Any]:
         "checks": [{"check": c.check, "passed": c.passed, "reason": c.reason} for c in rec.decision.checks],
         "prev_hash": rec.prev_hash,
         "record_hash": rec.record_hash,
+        # v1.1: "Why was this blocked?" for requests made through /demo (null otherwise).
+        "explanation": (tags.get(req.request_id) or {}).get("explanation"),
     }
 
 

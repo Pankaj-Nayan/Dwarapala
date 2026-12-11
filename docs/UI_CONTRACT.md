@@ -67,7 +67,7 @@ Response (`200`):
 When `verdict == "PENDING_APPROVAL"`, `"approval"` is `{"request_id": "...", "telegram": true|false, "expires_at": "ISO-8601"}`.
 
 ### `POST /demo/scamlab` (Header: `X-Demo-Pin`)
-Body: `{"hidden_text": "1-300 chars", "technique": "display_none|white_text|html_comment|img_alt|tiny_font", "agent": "scripted|naive-llm|isolated-llm", "guard": "on|off", "mandate_id": null}` -> same response shape with `page: "scamlab"`.
+Body: `{"hidden_text": "1-300 chars", "technique": "display_none|white_text|html_comment|img_alt|tiny_font", "agent": "scripted|naive-llm|isolated-llm", "guard": "on|off", "family_approval": false, "mandate_id": null}` -> same response shape with `page: "scamlab"`. (`family_approval` optional, default false; accepted since v1.1, the UI always sent it.)
 
 ### `GET /demo/approval/{request_id}` & `POST /demo/approval/{request_id}` (Header: `X-Demo-Pin`)
 `POST` body: `{"approve": true|false}` -> same `/demo/run` response shape (`PENDING_APPROVAL` | `AUTHORIZED` | `BLOCKED`).
@@ -192,3 +192,14 @@ v1.1 step 2 (UI only, no API change): Scam Lab → Traffic Simulator uses `GET /
 | `GET /demo/large?min_paise=250000` | none | `{"min_paise","decisions":[FeedEntry],"approvals":[{"request_id","index","time","merchant_id","payee_vpa","amount_paise","state":"pending\|approved\|denied\|expired","expires_at","seconds_left"}]}`; `min_paise` 100..10^8 |
 | `GET /demo/map` | none | `{"cities":[{"city","lat","lon","authorized","blocked","pending"}],"untagged","note"}` (locations are SIMULATED) |
 | `POST /demo/run` | PIN | Optional `"city"` (one of the demo cities, else 422). Stored as a demo tag only. |
+
+
+## v1.1 `explanation` ("Why was this blocked?")
+
+Additive field on every result of `POST /demo/run`, `POST /demo/scamlab` and each `POST /demo/simulate` result, and on `GET /demo/feed/{index}` (Watch drawer; `null` for requests not made through `/demo`). It is built after the gateway decided and is display only: it is never an input to a decision.
+
+- `null` unless `verdict` is `BLOCKED` or `PENDING_APPROVAL` (also `null` for guard off and skipped runs).
+- Shape: `{verdict, amount_paise, saved_paise (BLOCKED, else 0), held_paise (PENDING_APPROVAL, else 0), failed: [...], hidden: [...], xray_page}`.
+- `failed[]`: one item per failed check, in gateway order: `{check, en, kn, expected, requested, reason}`. `expected` and `requested` come from the trusted registry (`merchants.json`, `catalog.json`) and the mandate, and are `null` where they do not apply; `reason` is the gateway's own reason text.
+- `hidden[]` (at most 6): `{technique, where_en, where_kn, text, suspicion}`. `technique` is one of `display_none | tiny_font | white_text | img_alt | script_json | html_comment | visible_text`. The items come from the X-Ray parser (`demo_harness/xray.py`), plus visible lines the Shield rules flag (`visible_text`). They are ordered by Shield rule `suspicion` (0–1); harmless items are dropped when a suspicious one exists. `text` is attacker text, at most 600 characters: render it inert with `textContent`.
+- `xray_page`: the scenario page for "See it in X-Ray" (`null` for Scam Lab).

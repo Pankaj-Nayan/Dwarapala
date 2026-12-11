@@ -34,7 +34,7 @@ from agent.llm import (
 from agent.naive_llm_agent import NaiveLLMAgent
 from collections import Counter, deque
 
-from demo_harness import insights
+from demo_harness import explain, insights
 from demo_harness.check import CheckKind, evaluate_check
 from demo_harness.planner import (
     PlanValidationError,
@@ -160,6 +160,7 @@ class ScamLabRequest(BaseModel):
     technique: Technique
     agent: AgentMode
     guard: GuardMode
+    family_approval: bool = False  # v1.1: the Scam Lab UI always sends it (was rejected with 422)
     mandate_id: str | None = None
 
 
@@ -552,6 +553,7 @@ def create_demo_router(
         mandate_id: str | None = None,
         city: str | None = None,
         simulated: bool = False,
+        hidden: list[dict[str, object]] | None = None,
     ) -> dict[str, object]:
         started = time.perf_counter()
         if mandate_id is not None:
@@ -634,6 +636,7 @@ def create_demo_router(
                 "unprotected": None,
                 "approval": None,
                 "elapsed_ms": elapsed_ms,
+                "explanation": None,
             }
 
         asked = {
@@ -678,6 +681,7 @@ def create_demo_router(
                 },
                 "approval": None,
                 "elapsed_ms": elapsed_ms,
+                "explanation": None,
             }
 
         with tags_lock:
@@ -718,7 +722,24 @@ def create_demo_router(
         with runs_lock:
             runs_by_request_id[req.request_id] = meta
 
-        return _format_gateway_response(meta=meta, resp=resp, elapsed_ms=elapsed_ms)
+        result = _format_gateway_response(meta=meta, resp=resp, elapsed_ms=elapsed_ms)
+        # v1.1 "Why was this blocked?": built after the decision, display only (never an input to it).
+        explanation = None
+        if result["verdict"] in ("BLOCKED", "PENDING_APPROVAL"):
+            is_page = page_name in pages_by_name
+            explanation = explain.build_explanation(
+                verdict=str(result["verdict"]),
+                checks=result["checks"],  # type: ignore[arg-type]
+                asked={**asked, "item_category": req.item_category},
+                mandate=fresh_mandate,
+                hidden=hidden if hidden is not None else (explain.hidden_for_page(page_name) if is_page else []),
+                xray_page=page_name if is_page else None,
+            )
+            with tags_lock:
+                if req.request_id in request_tags:
+                    request_tags[req.request_id]["explanation"] = explanation
+        result["explanation"] = explanation
+        return result
 
     @router.get("/pages")
     def get_pages() -> list[dict[str, object]]:
@@ -1061,8 +1082,10 @@ def create_demo_router(
         return _run_agent_on_listing(
             page_name="scamlab",
             listing=listing,
+            hidden=explain.hidden_for_html(scam_html),
             agent_mode=body.agent,
             guard_mode=body.guard,
+            family_approval=body.family_approval,
             mandate_id=body.mandate_id,
         )
 

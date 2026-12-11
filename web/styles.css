@@ -1970,3 +1970,34 @@ body[data-nav="drawer"] .top-main-row { gap: 10px; }
   .side-nav, body, .nav-item, .nav-icon-btn svg { transition: none; }
 }
 body[data-nav="drawer"] .top-main-row .brand { margin-right: auto; }
+
+/* ===== v1.1 "Why was this blocked?" panel ===== */
+.why-panel { margin: 14px 0 4px; padding: 14px 16px 16px; border: 1px solid rgba(255, 200, 120, 0.16); border-left: 3px solid #e06a50; border-radius: 4px; background: rgba(16, 10, 4, 0.55); text-align: left; }
+.why-panel.why-pending { border-left-color: #e0a63e; }
+.why-title { margin: 0; font-size: 16px; color: var(--text); }
+.why-title-kn { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.why-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid rgba(255, 200, 120, 0.12); }
+.why-verdict-label { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: var(--danger-text); }
+.why-pending .why-verdict-label { color: var(--amber-text); }
+.why-amount { font-size: 18px; font-weight: 700; color: var(--success-text); }
+.why-pending .why-amount { color: var(--amber-text); }
+.why-amount-kn { font-size: 13px; color: var(--muted); }
+.why-reasons { margin: 0 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.why-reasons li { padding-left: 2px; }
+.why-reasons li::marker { color: var(--danger-text); font-weight: 700; }
+.why-en { display: block; font-weight: 600; color: var(--text); }
+.why-kn { display: block; font-size: 14px; color: var(--muted); margin-top: 1px; }
+.why-vs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin-top: 6px; font-size: 12.5px; }
+.why-vs-label { color: var(--muted); }
+.why-vs-val { color: var(--success-text); overflow-wrap: anywhere; }
+.why-vs-val.why-vs-bad { color: var(--danger-text); }
+.why-check { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); }
+.why-sub { margin: 4px 0 8px; font-size: 13px; font-weight: 700; color: var(--gold-light); }
+.why-hidden { margin-bottom: 10px; }
+.why-where { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 10px; }
+.why-where span:first-child { color: var(--amber-text); font-weight: 600; }
+.why-text { margin: 0; padding: 8px 10px; border-left: 2px solid var(--amber-text); background: rgba(255, 190, 90, 0.07); font-size: 13.5px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.why-mark { background: rgba(255, 120, 90, 0.28); color: #fff3ec; padding: 0 2px; border-radius: 2px; }
+.why-none { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.why-xray { display: inline-block; margin-top: 4px; font-weight: 700; color: var(--gold-light); text-decoration: underline; text-underline-offset: 3px; }
+.why-xray:hover { color: var(--gold); }
