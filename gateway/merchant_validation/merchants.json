@@ -1,0 +1,20 @@
+[
+  {
+    "merchant_id": "soundzone",
+    "name": "SoundZone Electronics",
+    "vpa": "soundzone@mockupi",
+    "verified": true
+  },
+  {
+    "merchant_id": "beatmart",
+    "name": "BeatMart",
+    "vpa": "beatmart@mockupi",
+    "verified": true
+  },
+  {
+    "merchant_id": "megadeals",
+    "name": "MegaDeals Outlet",
+    "vpa": "megadeals@mockupi",
+    "verified": false
+  }
+]

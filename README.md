@@ -135,6 +135,22 @@ Setup steps will be added once these items are decided and implemented (see [doc
 4. How to run the demonstration scenario
 5. How to run the test suite
 
+## Run the Checkpoint 1 demo (Windows PowerShell)
+
+> **Important:** All payments are **SIMULATED** in `payment_sandbox/` — no real UPI transactions or real money move. The shopping agent (`agent/hijacked_agent.py`) is a **deterministic stand-in** for a prompt-injected AI agent until the real isolated AI agent is built at Checkpoint 2.
+
+Terminal 1 (start the gateway + sandbox composition root):
+
+```powershell
+.venv\Scripts\activate ; $env:DWARAPALA_AUTH_SECRET="<your 64-character secret>" ; uvicorn demo_server:create_demo_app --factory --port 8001
+```
+
+Terminal 2 (run the demo against the live gateway):
+
+```powershell
+.venv\Scripts\activate ; python -m agent.run_demo
+```
+
 ## 9. Roadmap
 
 | Milestone | Scope |

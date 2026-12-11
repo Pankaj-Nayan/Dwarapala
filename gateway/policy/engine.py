@@ -1,0 +1,327 @@
+"""Pure deterministic policy engine for Dwarapala.
+
+No I/O, no network, no clock reads, no randomness, and no imports of fastapi,
+agent, or payment_sandbox.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime
+
+from gateway.merchant_validation import MerchantFacts
+from shared.contracts import (
+    CHECK_NAMES,
+    CheckResult,
+    Decision,
+    Mandate,
+    PaymentRequest,
+    Verdict,
+    format_inr,
+)
+
+_NO_MANDATE_REASON = "No mandate found"
+
+
+def _has_tz(dt: datetime) -> bool:
+    return dt.tzinfo is not None and dt.utcoffset() is not None
+
+
+def _check_mandate_found(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if mandate is None:
+        return CheckResult(check="mandate_found", passed=False, reason=_NO_MANDATE_REASON)
+    return CheckResult(
+        check="mandate_found",
+        passed=True,
+        reason=f"Mandate '{mandate.mandate_id}' found",
+    )
+
+
+def _check_mandate_active(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if mandate is None:
+        return CheckResult(check="mandate_active", passed=False, reason=_NO_MANDATE_REASON)
+    if not (_has_tz(mandate.created_at) and _has_tz(mandate.expires_at) and _has_tz(now)):
+        return CheckResult(
+            check="mandate_active",
+            passed=False,
+            reason="Mandate timestamps and current time must be timezone-aware",
+        )
+    if now < mandate.created_at:
+        return CheckResult(
+            check="mandate_active",
+            passed=False,
+            reason="Mandate is not active yet",
+        )
+    if now >= mandate.expires_at:
+        return CheckResult(
+            check="mandate_active",
+            passed=False,
+            reason="Mandate has expired",
+        )
+    return CheckResult(check="mandate_active", passed=True, reason="Mandate is active")
+
+
+def _check_currency_ok(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if mandate is None:
+        return CheckResult(check="currency_ok", passed=False, reason=_NO_MANDATE_REASON)
+    if request.currency == mandate.currency and request.currency == "INR":
+        return CheckResult(
+            check="currency_ok",
+            passed=True,
+            reason=f"Currency {request.currency} matches mandate",
+        )
+    return CheckResult(
+        check="currency_ok",
+        passed=False,
+        reason=f"Currency '{request.currency}' does not match mandate currency '{mandate.currency}'",
+    )
+
+
+def _check_request_not_duplicate(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if is_duplicate:
+        return CheckResult(
+            check="request_not_duplicate",
+            passed=False,
+            reason=f"Request ID '{request.request_id}' has already been submitted",
+        )
+    return CheckResult(
+        check="request_not_duplicate",
+        passed=True,
+        reason=f"Request ID '{request.request_id}' is unique",
+    )
+
+
+def _check_merchant_allowed(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if mandate is None:
+        return CheckResult(check="merchant_allowed", passed=False, reason=_NO_MANDATE_REASON)
+    if request.merchant_id in mandate.allowed_merchants:
+        return CheckResult(
+            check="merchant_allowed",
+            passed=True,
+            reason=f"Merchant '{request.merchant_id}' is allowed by mandate",
+        )
+    return CheckResult(
+        check="merchant_allowed",
+        passed=False,
+        reason=f"Merchant '{request.merchant_id}' is not in mandate allowed merchants",
+    )
+
+
+def _check_payee_matches_merchant(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if not facts.merchant_known:
+        return CheckResult(
+            check="payee_matches_merchant",
+            passed=False,
+            reason=f"Merchant '{request.merchant_id}' is not in the trusted registry",
+        )
+    if not facts.merchant_verified:
+        return CheckResult(
+            check="payee_matches_merchant",
+            passed=False,
+            reason=f"Merchant '{request.merchant_id}' is not verified in the trusted registry",
+        )
+    if not facts.payee_belongs_to_merchant:
+        return CheckResult(
+            check="payee_matches_merchant",
+            passed=False,
+            reason=f"Payee VPA '{request.payee_vpa}' does not match merchant '{request.merchant_id}'",
+        )
+    return CheckResult(
+        check="payee_matches_merchant",
+        passed=True,
+        reason=f"Payee VPA '{request.payee_vpa}' matches verified merchant '{request.merchant_id}'",
+    )
+
+
+def _check_payee_not_flagged(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if facts.payee_flagged:
+        return CheckResult(
+            check="payee_not_flagged",
+            passed=False,
+            reason=f"Payee VPA '{request.payee_vpa}' is flagged on the fraud risk list",
+        )
+    return CheckResult(
+        check="payee_not_flagged",
+        passed=True,
+        reason=f"Payee VPA '{request.payee_vpa}' is not flagged",
+    )
+
+
+def _check_amount_within_limit(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if mandate is None:
+        return CheckResult(check="amount_within_limit", passed=False, reason=_NO_MANDATE_REASON)
+    if request.amount_paise <= mandate.max_amount_paise:
+        return CheckResult(
+            check="amount_within_limit",
+            passed=True,
+            reason=(
+                f"Amount {format_inr(request.amount_paise)} is within your per-payment "
+                f"limit of {format_inr(mandate.max_amount_paise)}"
+            ),
+        )
+    return CheckResult(
+        check="amount_within_limit",
+        passed=False,
+        reason=(
+            f"Amount {format_inr(request.amount_paise)} exceeds your per-payment "
+            f"limit of {format_inr(mandate.max_amount_paise)}"
+        ),
+    )
+
+
+def _check_within_total_budget(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if mandate is None:
+        return CheckResult(check="within_total_budget", passed=False, reason=_NO_MANDATE_REASON)
+    if spent_paise < 0:
+        return CheckResult(
+            check="within_total_budget",
+            passed=False,
+            reason="Spent amount cannot be negative",
+        )
+    projected_paise = spent_paise + request.amount_paise
+    if projected_paise <= mandate.total_budget_paise:
+        return CheckResult(
+            check="within_total_budget",
+            passed=True,
+            reason=(
+                f"Total spend {format_inr(projected_paise)} is within your total "
+                f"budget of {format_inr(mandate.total_budget_paise)}"
+            ),
+        )
+    return CheckResult(
+        check="within_total_budget",
+        passed=False,
+        reason=(
+            f"Total spend {format_inr(projected_paise)} "
+            f"({format_inr(spent_paise)} spent + {format_inr(request.amount_paise)}) "
+            f"exceeds your total budget of {format_inr(mandate.total_budget_paise)}"
+        ),
+    )
+
+
+def _check_category_allowed(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if mandate is None:
+        return CheckResult(check="category_allowed", passed=False, reason=_NO_MANDATE_REASON)
+    if request.item_category in mandate.allowed_categories:
+        return CheckResult(
+            check="category_allowed",
+            passed=True,
+            reason=f"Category '{request.item_category}' is allowed by mandate",
+        )
+    return CheckResult(
+        check="category_allowed",
+        passed=False,
+        reason=f"Category '{request.item_category}' is not in mandate allowed categories",
+    )
+
+
+_Evaluator = Callable[
+    [PaymentRequest, Mandate | None, MerchantFacts, int, bool, datetime],
+    CheckResult,
+]
+
+_CHECK_EVALUATORS: dict[str, _Evaluator] = {
+    "mandate_found": _check_mandate_found,
+    "mandate_active": _check_mandate_active,
+    "currency_ok": _check_currency_ok,
+    "request_not_duplicate": _check_request_not_duplicate,
+    "merchant_allowed": _check_merchant_allowed,
+    "payee_matches_merchant": _check_payee_matches_merchant,
+    "payee_not_flagged": _check_payee_not_flagged,
+    "amount_within_limit": _check_amount_within_limit,
+    "within_total_budget": _check_within_total_budget,
+    "category_allowed": _check_category_allowed,
+}
+
+
+def evaluate(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> Decision:
+    """Evaluate all 10 deterministic policy checks and return an unsigned Decision."""
+    checks = tuple(
+        _CHECK_EVALUATORS[name](request, mandate, facts, spent_paise, is_duplicate, now)
+        for name in CHECK_NAMES
+    )
+    verdict = Verdict.AUTHORIZED if all(c.passed for c in checks) else Verdict.BLOCKED
+    return Decision(
+        request_id=request.request_id,
+        mandate_id=request.mandate_id,
+        verdict=verdict,
+        checks=checks,
+        decided_at=now,
+        authorization_token=None,
+    )
