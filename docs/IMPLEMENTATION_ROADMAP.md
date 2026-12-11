@@ -225,3 +225,8 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 #### v1.1 quick fixes (`cc/v11-fixes`, 2026-12-12)
 
 - Credit for UPI Shield by Anjan (github.com/codexanjan/upishield) as the layout/UX reference, in README §9 and Settings → About (with font, map and licence credits). MIT `LICENSE` added. `AGENTS.md` and `DWARAPALA_*.md` moved to `docs/dev-notes/`. Landing meta description now matches the deck: eight cards, Telegram only (the only landing change). `*-keys.env` is git-ignored.
+
+#### v1.1 final QA + tag (2026-12-12)
+
+- pytest 228 passed, 1 skipped (opt-in live Ollama). Headless Edge on an isolated server: 26 routes (every module and sub-tab) × 1440/390 px, 0 console errors, 0 overflow, 0 WCAG AA contrast misses. A01 in Shop Safe and Guard ON vs OFF shows the failed checks (EN + ಕನ್ನಡ, expected vs requested) and the hidden CSS/white text with "See it in X-Ray"; the same panel appears in the Watch drawer and Scam Lab. The sidebar check passes at 1440/1024/390 px. Leaflet and font licences are present in `web/vendor/`.
+- Not done (deprioritised by the 04:15 plan): reference restyling of v1.1 steps 3–4 (Black Box Cases/Learning, Limits thresholds/trusted lists, Settings status); those screens work and use the heritage look, but not the reference layouts. The landing module deck (step 6b) was not reworked beyond the meta text.
