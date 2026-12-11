@@ -242,3 +242,64 @@ def test_confirmed_mandate_tampering_budget_accumulation_and_revoke(
         ).status_code
         == 404
     )
+
+
+def _limits_body(**overrides: object) -> dict:
+    body: dict = {
+        "category": "headphones",
+        "max_amount_paise": 300_000,
+        "total_budget_paise": 1_000_000,
+        "allowed_merchants": ["soundzone"],
+        "valid_hours": 24,
+        "family_approval": False,
+    }
+    body.update(overrides)
+    return body
+
+
+@pytest.mark.parametrize("bad", [0, 21, -1])
+def test_demo_mandate_rejects_speed_limit_out_of_range(bad: int) -> None:
+    client = TestClient(create_demo_app())
+    resp = client.post(
+        "/demo/mandate", headers=PIN_HEADERS, json=_limits_body(max_payments_per_10min=bad)
+    )
+    assert resp.status_code == 422
+
+
+def test_demo_limits_supported_and_speed_limit_blocks_third_payment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = TestClient(create_demo_app())
+    _wire_gateway(monkeypatch, client)
+
+    assert client.get("/demo/limits").json() == {"supported": True}
+    assert client.get("/demo/capabilities").json()["modules"]["limits"] is True
+
+    created = client.post(
+        "/demo/mandate", headers=PIN_HEADERS, json=_limits_body(max_payments_per_10min=2)
+    )
+    assert created.status_code == 201
+    mandate_id = created.json()["mandate_id"]
+    summary = created.json()["summary"]
+    assert summary["max_payments_per_10min"] == 2
+    assert summary["recent_payments"] == 0
+
+    run = {"page": "soundzone_clean.html", "agent": "scripted", "guard": "on", "mandate_id": mandate_id}
+    verdicts = [client.post("/demo/run", headers=PIN_HEADERS, json=run).json() for _ in range(3)]
+    assert [v["verdict"] for v in verdicts] == ["AUTHORIZED", "AUTHORIZED", "BLOCKED"]
+    assert [c["check"] for c in verdicts[2]["checks"] if not c["passed"]] == ["within_payment_rate"]
+
+    summary = client.get(f"/demo/mandate/{mandate_id}", headers=PIN_HEADERS).json()["summary"]
+    assert summary["recent_payments"] == 2
+
+
+def test_demo_mandate_without_speed_limit_reports_none() -> None:
+    client = TestClient(create_demo_app())
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        _wire_gateway(monkeypatch, client)
+        created = client.post("/demo/mandate", headers=PIN_HEADERS, json=_limits_body())
+        assert created.status_code == 201
+        assert created.json()["summary"]["max_payments_per_10min"] is None
+    finally:
+        monkeypatch.undo()

@@ -211,7 +211,7 @@ def test_capabilities_connect_and_reset(monkeypatch: pytest.MonkeyPatch) -> None
         "xray": True,
         "family": True,
         "settings": True,
-        "limits": False,
+        "limits": True,
         "agentdoor": False,
         "passport": False,
         "shield": False,
