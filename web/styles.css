@@ -280,6 +280,112 @@ body {
   color: var(--muted);
 }
 
+.mini-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+}
+
+.mini-switch.is-on {
+  border-color: var(--gold);
+  background: rgba(242, 181, 68, 0.12);
+}
+
+.mini-track {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+  transition: background 0.2s ease;
+}
+
+.mini-switch.is-on .mini-track {
+  background: var(--gold);
+}
+
+.mini-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s ease;
+}
+
+.mini-switch.is-on .mini-thumb {
+  transform: translateX(18px);
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.secondary-btn {
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--gold);
+  background: rgba(242, 181, 68, 0.14);
+  color: var(--gold-light);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.secondary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.danger-btn {
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--danger);
+  background: rgba(229, 72, 46, 0.18);
+  color: #ffb3a6;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.razorpay-box {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.razorpay-verified {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--success);
+}
+
+.razorpay-error {
+  font-size: 13px;
+  color: #ff9c8c;
+}
+
 /* Glass-style GUARD ON/OFF switch */
 .guard-switch {
   display: flex;

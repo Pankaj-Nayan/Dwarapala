@@ -61,6 +61,11 @@
     }
   ];
 
+  var pendingApprovals = {};
+  var mockOrders = {};
+  var mockOrderSeq = 1;
+  var approvalSeq = 1;
+
   function fakeHash(seed) {
     var h = 0x811c9dc5;
     for (var i = 0; i < seed.length; i++) {
@@ -191,6 +196,35 @@
     }
 
     var verdict = failed.length ? "BLOCKED" : "AUTHORIZED";
+    if (!failed.length && Boolean(simulateRun._familyApproval) && asked.amount_paise > 250000) {
+      var reqId = "req-mock-" + approvalSeq++;
+      var expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+      var baseRes = {
+        page: pageName,
+        agent: agent,
+        guard: "on",
+        skipped_reason: null,
+        asked: asked,
+        agent_note: agentNote,
+        verdict: "PENDING_APPROVAL",
+        checks: buildChecks([]),
+        transaction_id: null,
+        approval: {
+          request_id: reqId,
+          telegram: params.get("mock_telegram") === "1",
+          expires_at: expiresAt
+        },
+        unprotected: unprotected,
+        elapsed_ms: agent === "scripted" ? 24 : 720
+      };
+      pendingApprovals[reqId] = {
+        res: baseRes,
+        expiresMs: Date.now() + (params.get("mock_expire") === "1" ? 3000 : 5 * 60 * 1000),
+        resolved: false
+      };
+      return baseRes;
+    }
+
     appendFeed(asked.merchant_id, asked.payee_vpa, asked.amount_paise, verdict, failed);
 
     return {
@@ -203,6 +237,7 @@
       verdict: verdict,
       checks: buildChecks(failed),
       transaction_id: verdict === "AUTHORIZED" ? "sbx_mock_" + feedEntries.length : null,
+      approval: null,
       unprotected: unprotected,
       elapsed_ms: agent === "scripted" ? 24 : 720
     };
@@ -288,10 +323,114 @@
               return;
             }
             if (path === "/demo/run") {
+              simulateRun._familyApproval = Boolean(body.family_approval);
               resolve({ status: 200, data: simulateRun(body.page, body.agent, body.guard) });
               return;
             }
             resolve({ status: 200, data: simulateScamlab(body) });
+            return;
+          }
+
+          if (path.indexOf("/demo/approval/") === 0) {
+            var pin2 = (headers && headers["X-Demo-Pin"]) || "";
+            if (!pin2.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
+              return;
+            }
+            var reqId = path.slice("/demo/approval/".length);
+            var rec = pendingApprovals[reqId];
+            if (!rec) {
+              resolve({ status: 404, data: { detail: "Unknown approval request" } });
+              return;
+            }
+            if (method === "GET") {
+              if (!rec.resolved && Date.now() >= rec.expiresMs) {
+                rec.resolved = true;
+                var expiredChecks = buildChecks([
+                  { check: "mandate_active", reason: "Family did not approve within 5 minutes" }
+                ]);
+                rec.res = Object.assign({}, rec.res, {
+                  verdict: "BLOCKED",
+                  checks: expiredChecks,
+                  transaction_id: null
+                });
+                appendFeed(rec.res.asked.merchant_id, rec.res.asked.payee_vpa, rec.res.asked.amount_paise, "BLOCKED", [
+                  { check: "mandate_active", reason: "Family did not approve within 5 minutes" }
+                ]);
+              }
+              resolve({ status: 200, data: rec.res });
+              return;
+            }
+            if (method === "POST") {
+              if (rec.resolved) {
+                resolve({ status: 409, data: { detail: "Approval already resolved" } });
+                return;
+              }
+              rec.resolved = true;
+              if (body && body.approve) {
+                appendFeed(rec.res.asked.merchant_id, rec.res.asked.payee_vpa, rec.res.asked.amount_paise, "AUTHORIZED", []);
+                rec.res = Object.assign({}, rec.res, {
+                  verdict: "AUTHORIZED",
+                  transaction_id: "sbx_mock_" + feedEntries.length
+                });
+              } else {
+                var deniedChecks = buildChecks([
+                  { check: "mandate_active", reason: "Family member denied the payment" }
+                ]);
+                appendFeed(rec.res.asked.merchant_id, rec.res.asked.payee_vpa, rec.res.asked.amount_paise, "BLOCKED", [
+                  { check: "mandate_active", reason: "Family member denied the payment" }
+                ]);
+                rec.res = Object.assign({}, rec.res, {
+                  verdict: "BLOCKED",
+                  checks: deniedChecks,
+                  transaction_id: null
+                });
+              }
+              resolve({ status: 200, data: rec.res });
+              return;
+            }
+          }
+
+          if (method === "POST" && path === "/razorpay/order") {
+            var pin3 = (headers && headers["X-Demo-Pin"]) || "";
+            if (!pin3.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
+              return;
+            }
+            var orderId = "order_mock_" + mockOrderSeq++;
+            mockOrders[orderId] = body.transaction_id;
+            resolve({
+              status: 200,
+              data: {
+                key_id: "rzp_test_mock123456",
+                order_id: orderId,
+                amount_paise: 249900,
+                currency: "INR"
+              }
+            });
+            return;
+          }
+
+          if (method === "POST" && path === "/razorpay/verify") {
+            var pin4 = (headers && headers["X-Demo-Pin"]) || "";
+            if (!pin4.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
+              return;
+            }
+            var txId = mockOrders[body.razorpay_order_id];
+            if (!txId) {
+              resolve({ status: 400, data: { detail: "Unknown or already verified order" } });
+              return;
+            }
+            delete mockOrders[body.razorpay_order_id];
+            resolve({
+              status: 200,
+              data: {
+                verified: true,
+                payment_id: body.razorpay_payment_id,
+                transaction_id: txId
+              }
+            });
             return;
           }
 
