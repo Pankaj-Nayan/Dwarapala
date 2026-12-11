@@ -1269,9 +1269,31 @@
     newestFirst.forEach(function (entry) {
       var cls = entry.verdict === "AUTHORIZED" ? "verdict-authorized" : "verdict-blocked";
       var item = el("div", "feed-item " + cls);
+      // v1.1: tap a row for every check reason (Watch detail drawer).
+      if (window.DWARAPALA_WATCH) {
+        item.classList.add("clickable");
+        item.tabIndex = 0;
+        item.setAttribute("role", "button");
+        item.addEventListener("click", function () {
+          window.DWARAPALA_WATCH.openDetail(entry.index);
+        });
+        item.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            window.DWARAPALA_WATCH.openDetail(entry.index);
+          }
+        });
+      }
 
       var top = el("div", "feed-top");
-      top.appendChild(el("span", "", "#" + entry.index + " • " + entry.verdict));
+      var topLeft = el("span", "", "#" + entry.index + " • " + entry.verdict);
+      if (entry.simulated) {
+        topLeft.appendChild(el("span", "tag-sim", "SIMULATED"));
+      }
+      if (entry.city) {
+        topLeft.appendChild(el("span", "tag-city", entry.city));
+      }
+      top.appendChild(topLeft);
       top.appendChild(el("span", "muted", formatFeedTime(entry.time)));
 
       var sub = el(
@@ -1333,17 +1355,31 @@
     }
   }
 
+  var feedInFlight = false;
+
   async function pollFeed() {
+    // One request at a time: overlapping polls used to append the same entries twice.
+    if (feedInFlight) {
+      return;
+    }
+    feedInFlight = true;
     try {
       var data = await apiCall("GET", "/demo/feed?after=" + state.feedLastIndex, undefined, false);
       if (Array.isArray(data.entries) && data.entries.length) {
-        state.feedEntries = state.feedEntries.concat(data.entries);
-        state.feedLastIndex = data.last_index;
-        renderFeed();
+        var fresh = data.entries.filter(function (e) {
+          return e.index > state.feedLastIndex;
+        });
+        state.feedEntries = state.feedEntries.concat(fresh);
+        state.feedLastIndex = Math.max(state.feedLastIndex, data.last_index);
+        if (fresh.length) {
+          renderFeed();
+        }
       }
       document.getElementById("feed-status").textContent = "Live";
     } catch (_err) {
       document.getElementById("feed-status").textContent = "Offline";
+    } finally {
+      feedInFlight = false;
     }
   }
 

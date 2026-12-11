@@ -28,6 +28,9 @@ from agent.llm import (
     OllamaProvider,
 )
 from agent.naive_llm_agent import NaiveLLMAgent
+from collections import Counter, deque
+
+from demo_harness import insights
 from demo_harness.check import CheckKind, evaluate_check
 from demo_harness.planner import (
     PlanValidationError,
@@ -128,6 +131,14 @@ class DemoRunRequest(BaseModel):
     guard: GuardMode
     family_approval: bool = False
     mandate_id: str | None = None
+    city: str | None = None  # v1.1: optional SIMULATED demo location; never sent to the gateway
+
+    @field_validator("city")
+    @classmethod
+    def _known_city(cls, v: str | None) -> str | None:
+        if v is not None and v not in insights.CITIES:
+            raise ValueError("Unknown demo city")
+        return v
 
 
 class ScamLabRequest(BaseModel):
@@ -401,6 +412,13 @@ def create_demo_router(
     mandates_lock = Lock()
     confirmed_mandates: dict[str, _ConfirmedMandateSession] = {}
     warmed_up = False
+    # v1.1 demo-side tags per request id (simulated flag, simulated city, source).
+    # Kept here, never sent to the gateway, never used in a decision.
+    tags_lock = Lock()
+    request_tags: dict[str, dict[str, object]] = {}
+    shield_events: deque[dict[str, object]] = deque(maxlen=200)
+    scamlab_techniques: Counter[str] = Counter()
+    xray_techniques: Counter[str] = Counter()
 
     router = APIRouter()
 
@@ -536,6 +554,8 @@ def create_demo_router(
         guard_mode: GuardMode,
         family_approval: bool = False,
         mandate_id: str | None = None,
+        city: str | None = None,
+        simulated: bool = False,
     ) -> dict[str, object]:
         started = time.perf_counter()
         if mandate_id is not None:
@@ -663,6 +683,12 @@ def create_demo_router(
                 "elapsed_ms": elapsed_ms,
             }
 
+        with tags_lock:
+            request_tags[req.request_id] = {
+                "simulated": simulated,
+                "city": city,
+                "source": "simulator" if simulated else ("scamlab" if page_name == "scamlab" else "shop"),
+            }
         resp = gateway_client.submit(req)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
 
@@ -967,6 +993,7 @@ def create_demo_router(
             guard_mode=body.guard,
             family_approval=body.family_approval,
             mandate_id=body.mandate_id,
+            city=body.city,
         )
 
     @router.post("/scamlab")
@@ -984,6 +1011,8 @@ def create_demo_router(
                 detail=str(exc),
             ) from exc
         listing = parse_listing(scam_html)
+        with tags_lock:
+            scamlab_techniques[body.technique] += 1
         return _run_agent_on_listing(
             page_name="scamlab",
             listing=listing,
@@ -1036,24 +1065,82 @@ def create_demo_router(
     def get_feed(after: int = Query(default=-1, ge=-1)) -> dict[str, object]:
         all_entries = audit_recorder.entries()
         last_index = all_entries[-1].index if all_entries else -1
-        filtered = [
-            {
-                "index": rec.index,
-                "time": rec.decision.decided_at.isoformat(),
-                "merchant_id": rec.request.merchant_id,
-                "payee_vpa": rec.request.payee_vpa,
-                "amount_paise": rec.request.amount_paise,
-                "verdict": rec.decision.verdict.value,
-                "failed": [
-                    {"check": c.check, "reason": c.reason}
-                    for c in rec.decision.checks
-                    if not c.passed
-                ],
-            }
-            for rec in all_entries
-            if rec.index > after
-        ]
+        tags = _tags_snapshot()
+        # v1.1 adds request_id, simulated, city to each entry (existing fields unchanged).
+        filtered = [insights.feed_entry(rec, tags) for rec in all_entries if rec.index > after]
         return {"entries": filtered, "last_index": last_index}
+
+    def _tags_snapshot() -> dict[str, dict[str, object]]:
+        with tags_lock:
+            return dict(request_tags)
+
+    @router.get("/feed/{index}")
+    def get_feed_entry(index: int) -> dict[str, object]:
+        """Watch detail drawer: one Black Box record with every check reason."""
+        all_entries = audit_recorder.entries()
+        if index < 0 or index >= len(all_entries):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown entry")
+        return insights.entry_detail(all_entries[index], _tags_snapshot())
+
+    @router.get("/alerts")
+    def get_alerts() -> dict[str, object]:
+        with tags_lock:
+            events = list(shield_events)
+        items = insights.alerts(audit_recorder.entries(), _tags_snapshot(), events, insights.utcnow())
+        return {"alerts": items[:200], "count": len(items)}
+
+    @router.get("/large")
+    def get_large(min_paise: int = Query(default=_FAMILY_APPROVAL_THRESHOLD_PAISE, ge=100, le=100_000_000)) -> dict[str, object]:
+        return insights.large_payments(audit_recorder.entries(), _tags_snapshot(), min_paise, insights.utcnow())
+
+    @router.get("/map")
+    def get_map() -> dict[str, object]:
+        return insights.city_map(audit_recorder.entries(), _tags_snapshot())
+
+    @router.get("/overview")
+    def get_overview(http_request: Request) -> dict[str, object]:
+        """Watch → Overview: one call that summarises the real demo state."""
+        entries = audit_recorder.entries()
+        tags = _tags_snapshot()
+        now = insights.utcnow()
+        ok, first_bad = audit_recorder.verify_chain()
+        aps = insights.approvals(entries, now)
+        with mandates_lock:
+            sessions = list(confirmed_mandates.values())
+        mandates = []
+        for s in sessions:
+            summ = _build_mandate_summary(s, http_request)
+            active = not summ["revoked"] and s.mandate.expires_at > now
+            mandates.append({"mandate_id": s.mandate.mandate_id, "active": active, **summ})
+        mandates.sort(key=lambda m: (not m["active"], m["expires_at"]))
+        with tags_lock:
+            events = list(shield_events)
+        all_alerts = insights.alerts(entries, tags, events, now)
+        blocked = [insights.feed_entry(r, tags) for r in entries if r.decision.verdict == Verdict.BLOCKED][-5:]
+        blocked.reverse()
+        state = http_request.app.state
+        return {
+            "scoreboard": scoreboard.snapshot(),
+            "chain": {
+                "ok": ok,
+                "first_bad_index": first_bad,
+                "count": len(entries),
+                "latest_hash": entries[-1].record_hash if entries else GENESIS_PREV_HASH,
+            },
+            "approvals": {
+                "pending": sum(1 for a in aps if a["state"] == "pending"),
+                "expiring_soon": sum(1 for a in aps if a["state"] == "pending" and a["seconds_left"] <= 120),
+            },
+            "mandates": mandates[:10],
+            "integrations": {
+                "telegram": bool(getattr(notifier, "enabled", False)),
+                "razorpay": bool(os.environ.get("RAZORPAY_KEY_ID", "").strip()),
+                "agent_door": getattr(state, "agent_door", None) is not None,
+                "passport": getattr(state, "passport", None) is not None,
+            },
+            "alerts": {"count": len(all_alerts), "latest": all_alerts[:3]},
+            "latest_blocked": blocked,
+        }
 
     @router.get("/blackbox")
     def get_blackbox() -> dict[str, object]:
@@ -1089,6 +1176,9 @@ def create_demo_router(
                 detail=f"Unknown scenario page: {page}",
             ) from exc
         result["shield"] = _xray_shield(result)
+        with tags_lock:
+            for h in result.get("hidden", []):  # type: ignore[union-attr]
+                xray_techniques[str(h.get("technique", "unknown"))] += 1
         return result
 
     def _xray_shield(result: dict[str, object]) -> dict[str, object]:
@@ -1118,7 +1208,16 @@ def create_demo_router(
         _require_pin(x_demo_pin)
         guardian = guardian_provider if guardian_provider is not None else OllamaGuardian()
         with llm_lock:
-            return shield_scan(body.text, translator=_get_provider(), guardian=guardian)
+            result = shield_scan(body.text, translator=_get_provider(), guardian=guardian)
+        with tags_lock:  # v1.1 alerts: keep the verdict only, never the text
+            shield_events.append({
+                "time": insights.utcnow().isoformat(),
+                "injection": bool(result.get("injection")),
+                "score": result.get("score"),
+                "language": result.get("language"),
+                "model": result.get("model"),
+            })
+        return result
 
     @router.get("/limits")
     def get_limits() -> dict[str, bool]:
@@ -1227,6 +1326,10 @@ def create_demo_router(
         wallet.reset()
         with runs_lock:
             runs_by_request_id.clear()
+        with tags_lock:  # request_tags stay: they describe Black Box entries, which persist
+            shield_events.clear()
+            scamlab_techniques.clear()
+            xray_techniques.clear()
         return {"ok": True}
 
     return router
