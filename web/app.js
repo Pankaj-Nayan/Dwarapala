@@ -534,7 +534,7 @@
       }
     }
 
-    if (!isAuth) {
+    if (!isAuth && hasFraudSignal(res.checks)) {
       appendHelpBox(card);
     }
 
@@ -671,6 +671,49 @@
     return en;
   }
 
+  function checkReasonText(c) {
+    var en = c.reason || c.check;
+    var kn = KN_CHECKS[c.check];
+    if (state.lang === "kn") {
+      return kn || en;
+    }
+    if (state.lang === "both" && kn) {
+      return en + " / " + kn;
+    }
+    return en;
+  }
+
+  // Checks whose failure points at a likely scam (not just a limit the user set).
+  var FRAUD_SIGNAL_CHECKS = {
+    payee_matches_merchant: true,
+    payee_not_flagged: true,
+    merchant_allowed: true,
+    amount_matches_merchant_price: true
+  };
+
+  function hasFraudSignal(checks) {
+    return (checks || []).some(function (c) {
+      return !c.passed && FRAUD_SIGNAL_CHECKS[c.check] === true;
+    });
+  }
+
+  function formatDateTime(rawTime) {
+    if (!rawTime) {
+      return "";
+    }
+    var parsed = new Date(rawTime);
+    if (isNaN(parsed.getTime())) {
+      return String(rawTime);
+    }
+    return parsed.toLocaleString(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  }
+
   function appendChatBubble(cls, text) {
     var thread = document.getElementById("ask-chat");
     var bubble = el("div", "chat-bubble " + cls, text);
@@ -778,7 +821,7 @@
     card.appendChild(el("p", "", labelText("Your mandate", "ನಿಮ್ಮ ಅನುಮತಿ") + ": " + s.item));
     card.appendChild(el("p", "", "Limit: " + formatInr(s.limit_paise) + " · " + labelText("Remaining", "ಉಳಿದ ಮೊತ್ತ") + ": " + formatInr(s.remaining_paise)));
     card.appendChild(el("p", "muted", "Shops: " + (s.shops || []).join(", ")));
-    card.appendChild(el("p", "muted", "Expires: " + formatFeedTime(s.expires_at)));
+    card.appendChild(el("p", "muted", labelText("Expires", "ಅವಧಿ ಮುಗಿಯುವುದು") + ": " + formatDateTime(s.expires_at)));
     if (s.family_approval) {
       card.appendChild(el("p", "muted", "Family approval required above Rs 2,500"));
     }
@@ -1258,20 +1301,19 @@
     container.appendChild(head);
 
     var card = el("div", "soon-card");
-    card.appendChild(el("span", "badge-soon", "Coming soon"));
-    card.appendChild(
-      el(
-        "p",
-        "muted",
-        state.lang === "kn"
-          ? "ಈ ಮಾಡ್ಯೂಲ್‌ನ ಬ್ಯಾಕೆಂಡ್ API ಇನ್ನೂ ಸಿದ್ಧವಾಗಿಲ್ಲ. ಪ್ರಿವ್ಯೂ ನೋಡಲು ?mock=1 ಬಳಸಿ."
-          : "This module's backend endpoint (" +
-              mod.probe +
-              ") is not enabled on this server yet. It will go live automatically once added, or preview now with ?mock=1."
-      )
-    );
+    card.appendChild(el("span", "badge-soon", labelText("Coming soon", "ಶೀಘ್ರದಲ್ಲೇ")));
+    var enSoon = "This feature is on its way. When it arrives: " + mod.description_en;
+    var knSoon = "ಈ ಸೌಲಭ್ಯ ಶೀಘ್ರದಲ್ಲೇ ಬರಲಿದೆ. " + (mod.description_kn || "");
+    if (state.lang === "kn") {
+      card.appendChild(el("p", "kn-line", knSoon));
+    } else {
+      card.appendChild(el("p", "muted", enSoon));
+      if (state.lang === "both") {
+        card.appendChild(el("p", "kn-line", knSoon));
+      }
+    }
     var row = el("div", "chip-row");
-    var mockBtn = el("a", "pill pill-gold", "Preview in Mock Mode");
+    var mockBtn = el("a", "pill pill-gold", labelText("See a preview", "ಮುನ್ನೋಟ ನೋಡಿ"));
     mockBtn.href = "?mock=1#" + mod.id;
     row.appendChild(mockBtn);
     var backBtn = el("button", "pill pill-muted", "Back to Shop Safe");
@@ -1389,9 +1431,14 @@
         card.appendChild(meterWrap);
 
         (res.findings || []).forEach(function (f) {
-          var row = el("div", "finding-row " + (f.severity || "info"));
-          var msg = state.lang === "kn" && f.message_kn ? f.message_kn : f.message;
-          row.textContent = "[" + String(f.code || "SIGNAL") + "] " + msg;
+          var sev = f.severity === "danger" || f.severity === "warn" ? f.severity : "info";
+          var icon = sev === "danger" ? "\u26D4 " : (sev === "warn" ? "\u26A0\uFE0F " : "\u2139\uFE0F ");
+          var row = el("div", "finding-row " + sev);
+          var primary = state.lang === "kn" && f.message_kn ? f.message_kn : (f.message || "");
+          row.textContent = icon + primary;
+          if (state.lang === "both" && f.message_kn) {
+            row.appendChild(el("span", "kn-line", f.message_kn));
+          }
           card.appendChild(row);
         });
         card.appendChild(el("p", "muted", res.disclaimer || "A low score does not guarantee safety"));
@@ -1531,7 +1578,7 @@
               el(
                 "p",
                 "muted",
-                "Blocked by: " + failed.map(function (c) { return KN_CHECKS[c.check] || c.reason; }).join("; ")
+                labelText("Blocked by", "ತಡೆದ ಕಾರಣ") + ": " + failed.map(checkReasonText).join("; ")
               )
             );
           }
@@ -1718,6 +1765,27 @@
 
   function renderPassportModule(container) {
     var panel = el("div", "control-panel");
+    if (!isMock && !(state.activeMandate && state.activeMandate.mandate_id)) {
+      var empty = el("div", "soon-card");
+      empty.appendChild(
+        el("p", "", labelText("Lock a mandate in Ask first", "ಮೊದಲು 'ಕೇಳಿ' ಯಲ್ಲಿ ಅನುಮತಿಯನ್ನು ಲಾಕ್ ಮಾಡಿ"))
+      );
+      empty.appendChild(
+        el(
+          "p",
+          "muted",
+          labelText(
+            "The Passport shows the quantum-safe signature on your locked mandate.",
+            "ಪಾಸ್‌ಪೋರ್ಟ್ ನಿಮ್ಮ ಲಾಕ್ ಆದ ಅನುಮತಿಯ ಕ್ವಾಂಟಮ್-ಸುರಕ್ಷಿತ ಸಹಿಯನ್ನು ತೋರಿಸುತ್ತದೆ."
+          )
+        )
+      );
+      var askBtn = el("a", "pill pill-gold", labelText("Go to Ask", "'ಕೇಳಿ' ಗೆ ಹೋಗಿ"));
+      askBtn.href = "#ask";
+      empty.appendChild(askBtn);
+      container.appendChild(empty);
+      return;
+    }
     var mandateId = (state.activeMandate && state.activeMandate.mandate_id) || "mandate-demo-1";
     var statusEl = el("div", "muted", "Loading Mandate Passport for " + mandateId + "...");
     var out = el("div", "result-slot");
@@ -1840,11 +1908,19 @@
         await apiCall("POST", "/demo/reset", {}, true);
         state.activeMandate = null;
         clearNode(out);
-        out.appendChild(el("div", "result-card", "Demo state reset."));
+        out.appendChild(el("div", "result-card", labelText("Demo state reset.", "ಡೆಮೊ ಮರುಹೊಂದಿಸಲಾಗಿದೆ.")));
       } catch (err) {
-        if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
-          renderErrorCard(out, err.message);
+        if (err.message === "PIN_REQUIRED" || err.message === "UNAUTHORIZED") {
+          return;
         }
+        clearNode(out);
+        var msg = err.status === 404 || err.status === 405
+          ? labelText(
+              "This server can't reset the demo. Restarting the server starts a fresh demo.",
+              "ಈ ಸರ್ವರ್ ಡೆಮೊ ಮರುಹೊಂದಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಸರ್ವರ್ ಮರುಪ್ರಾರಂಭಿಸಿದರೆ ಹೊಸ ಡೆಮೊ ಆರಂಭವಾಗುತ್ತದೆ."
+            )
+          : labelText("Couldn't reset the demo right now. Please try again.", "ಈಗ ಡೆಮೊ ಮರುಹೊಂದಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.");
+        out.appendChild(el("div", "result-card", msg));
       }
     });
 
