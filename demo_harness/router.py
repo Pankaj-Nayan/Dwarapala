@@ -228,6 +228,7 @@ class DemoMandateCreateRequest(BaseModel):
     valid_hours: int
     family_approval: bool = False
     max_payments_per_10min: int | None = None
+    source: Literal["voice"] | None = None
 
 
 @dataclass
@@ -236,6 +237,7 @@ class _ConfirmedMandateSession:
     family_approval: bool
     shops: list[str]
     revoked: bool = False
+    source: Literal["voice"] | None = None
 
 
 def _validate_pin_env() -> str:
@@ -556,6 +558,7 @@ def create_demo_router(
         hidden: list[dict[str, object]] | None = None,
     ) -> dict[str, object]:
         started = time.perf_counter()
+        source = None
         if mandate_id is not None:
             with mandates_lock:
                 session = confirmed_mandates.get(mandate_id)
@@ -567,6 +570,9 @@ def create_demo_router(
             fresh_mandate = session.mandate
             fresh_mandate_id = fresh_mandate.mandate_id
             effective_purpose = fresh_mandate.purpose
+            source = session.source
+            if source == "voice" and guard_mode == "off":
+                raise HTTPException(status_code=422, detail="Turn the gateway on for voice orders.")
         else:
             now = datetime.now(timezone.utc)
             fresh_mandate_id = f"{base_mandate.mandate_id}-{uuid.uuid4().hex[:8]}"
@@ -691,6 +697,8 @@ def create_demo_router(
                 "source": "simulator" if simulated else ("scamlab" if page_name == "scamlab" else "shop"),
                 "agent": agent_mode,
             }
+        if source is not None:
+            req = req.model_copy(update={"source": source})
         resp = gateway_client.submit(req)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
 
@@ -838,6 +846,7 @@ def create_demo_router(
             mandate=mandate,
             family_approval=body.family_approval,
             shops=shops,
+            source=body.source,
         )
         with mandates_lock:
             confirmed_mandates[mandate_id] = session

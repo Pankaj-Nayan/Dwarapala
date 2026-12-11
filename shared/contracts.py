@@ -10,7 +10,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, SerializerFunctionWrapHandler
 
 
 class _Frozen(BaseModel):
@@ -46,6 +46,15 @@ class PaymentRequest(_Frozen):
     item_category: str = Field(min_length=1)
     item_title: str = Field(min_length=1)
     agent_note: str = ""                     # informational only. NEVER used in any decision.
+    source: Literal["voice"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        if self.source is None:
+            # Preserve the canonical request bytes used by earlier audit records.
+            data.pop("source", None)
+        return data
 
 
 class Verdict(str, Enum):

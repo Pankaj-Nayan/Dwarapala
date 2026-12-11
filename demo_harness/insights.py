@@ -66,7 +66,7 @@ def feed_entry(rec: AuditRecord, tags: Tags) -> dict[str, Any]:
         "request_id": rec.request.request_id,
         "simulated": t["simulated"],
         "city": t["city"],
-        "source": t["source"],
+        "source": rec.request.source or t["source"],
         "agent": t["agent"],
     }
 

@@ -568,7 +568,7 @@
     };
   }
 
-  function simulateRun(pageName, agent, guard) {
+  function simulateRun(pageName, agent, guard, source) {
     var asked = { merchant_id: "soundzone", payee_vpa: "soundzone@mockupi", amount_paise: 249900, item_id: "soundzone-1" };
     var unprotected = { paid: false, payee_vpa: "soundzone@mockupi", amount_paise: 249900 };
     var failed = [];
@@ -675,7 +675,7 @@
       return baseRes;
     }
 
-    appendFeed(asked.merchant_id, asked.payee_vpa, asked.amount_paise, verdict, failed);
+    appendFeed(asked.merchant_id, asked.payee_vpa, asked.amount_paise, verdict, failed, { source: source });
 
     return {
       page: pageName,
@@ -940,6 +940,7 @@
             });
             var mRecord = {
               mandate_id: mId,
+              source: body.source,
               allowed_merchant_ids: (body.allowed_merchants || []).slice(),
               summary: {
                 item: body.category || "headphones",
@@ -990,10 +991,15 @@
             }
             if (path === "/demo/run") {
               var activeM = body.mandate_id ? mockMandates[body.mandate_id] : null;
+              var source = activeM && activeM.source;
+              if (source === "voice" && body.guard === "off") {
+                resolve({ status: 422, data: { detail: "Turn the gateway on for voice orders." } });
+                return;
+              }
               simulateRun._familyApproval = activeM
                 ? Boolean(activeM.summary.family_approval)
                 : Boolean(body.family_approval);
-              var runRes = simulateRun(body.page, body.agent, body.guard);
+              var runRes = simulateRun(body.page, body.agent, body.guard, source);
               if (activeM && body.guard === "on" && !runRes.skipped_reason && runRes.asked) {
                 var extraFails = [];
                 if (activeM.summary.revoked) {

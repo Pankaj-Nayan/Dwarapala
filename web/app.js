@@ -1128,6 +1128,9 @@
 
     var row = el("div", "action-row");
     if (!s.revoked) {
+      var shopLink = el("a", "secondary-btn", "Continue to Shop Safe");
+      shopLink.href = "#shop";
+      row.appendChild(shopLink);
       var cancelBtn = el("button", "danger-btn", "Cancel mandate");
       cancelBtn.type = "button";
       cancelBtn.addEventListener("click", revokeActiveMandate);
@@ -1262,7 +1265,8 @@
             total_budget_paise: Math.round(budgetRupees * 100),
             allowed_merchants: selectedShops,
             valid_hours: draft.valid_hours || 24,
-            family_approval: famOn
+            family_approval: famOn,
+            source: plan.orderSource
           },
           true
         );
@@ -1298,54 +1302,81 @@
     var form = document.getElementById("ask-form");
     var sendBtn = document.getElementById("ask-send-btn");
     var micBtn = document.getElementById("ask-mic-btn");
+    var voiceHint = document.getElementById("ask-voice-hint");
+    var voiceTranscript = null;
+    input.addEventListener("input", function () { voiceTranscript = null; });
 
     document.querySelectorAll("#ask-chips .chip-btn").forEach(function (chip) {
       chip.addEventListener("click", function () {
+        voiceTranscript = null;
         input.value = chip.getAttribute("data-prompt") || "";
         input.focus();
       });
     });
 
     var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRec) {
+    if (typeof SpeechRec === "function") {
+      voiceHint.classList.add("hidden");
       micBtn.classList.remove("hidden");
       micBtn.addEventListener("click", function () {
         var rec = new SpeechRec();
         rec.lang = state.lang === "kn" ? "kn-IN" : "en-IN";
         rec.interimResults = false;
         rec.maxAlternatives = 1;
+        micBtn.disabled = true;
+        voiceHint.classList.add("hidden");
         micBtn.classList.add("listening");
         rec.onresult = function (evt) {
-          if (evt.results && evt.results[0] && evt.results[0][0]) {
-            input.value = evt.results[0][0].transcript;
+          var result = evt.results[evt.resultIndex || 0];
+          if (result && result.isFinal && result[0].transcript.trim()) {
+            voiceTranscript = result[0].transcript.trim();
+            input.value = voiceTranscript;
+            form.requestSubmit();
           }
         };
-        rec.onend = function () {
+        function finishListening() {
           micBtn.classList.remove("listening");
+          micBtn.disabled = false;
+        }
+        function showVoiceError(message) {
+          finishListening();
+          voiceHint.textContent = message;
+          voiceHint.classList.remove("hidden");
+        }
+        rec.onend = finishListening;
+        rec.onerror = function (event) {
+          showVoiceError(event.error === "service-not-allowed"
+            ? "Voice needs Chrome or Edge"
+            : "Could not capture voice. Check microphone access or type your order.");
         };
-        rec.onerror = function () {
-          micBtn.classList.remove("listening");
-        };
-        rec.start();
+        try {
+          rec.start();
+        } catch (_err) {
+          showVoiceError("Could not start the microphone. You can type your order.");
+        }
       });
     }
 
     form.addEventListener("submit", async function (e) {
       e.preventDefault();
       var text = input.value.trim();
-      if (!text) {
+      if (!text || sendBtn.disabled) {
         return;
       }
+      var orderSource = text === voiceTranscript ? "voice" : undefined;
       appendChatBubble("chat-user", text);
-      input.value = "";
       sendBtn.disabled = true;
       var loadingBubble = appendChatBubble("chat-bot", "Granite is reading your request...");
 
       try {
         var res = await apiCall("POST", "/demo/plan", { text: text }, true);
+        if (input.value.trim() === text) {
+          input.value = "";
+          voiceTranscript = null;
+        }
         loadingBubble.textContent =
           "Got it: " + res.understood.item + " (" + res.understood.amount_text + ")";
-        state.draftPlan = res;
+        state.draftPlan = Object.assign(res, { orderSource: orderSource });
         renderDraftCard();
       } catch (err) {
         if (err.message === "PIN_REQUIRED" || err.message === "UNAUTHORIZED") {
