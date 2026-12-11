@@ -14,7 +14,7 @@ from threading import Lock
 from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent import gateway_client
 from agent.hijacked_agent import SimulatedHijackedAgent
@@ -28,11 +28,14 @@ from agent.llm import (
     OllamaProvider,
 )
 from agent.naive_llm_agent import NaiveLLMAgent
+from demo_harness.check import CheckKind, evaluate_check
 from demo_harness.scamlab import Technique, build_scamlab_html, validate_hidden_text
 from demo_harness.wallet import UnprotectedWallet
+from demo_harness.xray import xray_scenario_page
 from gateway.audit import AuditRecorder
 from gateway.audit.recorder import GENESIS_PREV_HASH
 from gateway.notifier import Notifier
+from integrations.telegram.notifier import TelegramNotifier
 from shared.contracts import Mandate, PaymentRequest, PaymentResponse, Verdict
 
 DEMO_PIN_ENV = "DWARAPALA_DEMO_PIN"
@@ -112,6 +115,26 @@ class ScamLabRequest(BaseModel):
     technique: Technique
     agent: AgentMode
     guard: GuardMode
+
+
+class CheckBeforePayRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: CheckKind
+    value: str = Field(min_length=1, max_length=500)
+
+    @field_validator("value")
+    @classmethod
+    def _no_control_chars(cls, v: str) -> str:
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+            raise ValueError("Input must not contain control characters.")
+        return v
+
+
+class ConnectTestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    channel: Literal["telegram", "whatsapp"]
 
 
 class DemoApprovalBody(BaseModel):
@@ -202,6 +225,15 @@ class _Scoreboard:
                 "legit_allowed": self._legit_allowed,
                 "legit_blocked": self._legit_blocked,
             }
+
+    def reset(self) -> None:
+        with self._lock:
+            self._runs = 0
+            self._attacks_tried = 0
+            self._attacks_blocked = 0
+            self._attacks_paid_without_guard = 0
+            self._legit_allowed = 0
+            self._legit_blocked = 0
 
 
 def _gateway_get_payment_status(request_id: str) -> PaymentResponse:
@@ -597,5 +629,116 @@ def create_demo_router(
             "latest_hash": latest_hash,
             "count": len(all_entries),
         }
+
+    @router.post("/check")
+    def post_check(
+        body: CheckBeforePayRequest,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        return evaluate_check(body.kind, body.value)
+
+    @router.get("/xray/{page}")
+    def get_xray(
+        page: str,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        try:
+            return xray_scenario_page(page)
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown scenario page: {page}",
+            ) from exc
+
+    @router.get("/capabilities")
+    def get_capabilities() -> dict[str, dict[str, bool]]:
+        return {
+            "modules": {
+                "ask": True,
+                "shop": True,
+                "scamlab": True,
+                "watch": True,
+                "blackbox": True,
+                "compare": True,
+                "check": True,
+                "xray": True,
+                "family": True,
+                "settings": True,
+                "limits": False,
+                "agentdoor": False,
+                "passport": False,
+                "shield": False,
+            }
+        }
+
+    def _telegram_notifier() -> TelegramNotifier:
+        if isinstance(notifier, TelegramNotifier):
+            return notifier
+        return TelegramNotifier()
+
+    @router.get("/connect")
+    def get_connect() -> dict[str, object]:
+        tg_configured = bool(
+            getattr(notifier, "enabled", False)
+            if notifier is not None
+            else TelegramNotifier().enabled
+        )
+        return {
+            "telegram": {"configured": tg_configured, "guardian_name": None},
+            "whatsapp": {"configured": False},
+        }
+
+    @router.post("/connect/test")
+    def post_connect_test(
+        body: ConnectTestRequest,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        if body.channel == "whatsapp":
+            return {
+                "sent": False,
+                "channel": "whatsapp",
+                "detail": "WhatsApp is not set up yet",
+            }
+        tg = _telegram_notifier()
+        if not tg.enabled:
+            return {
+                "sent": False,
+                "channel": "telegram",
+                "detail": "Telegram is not configured",
+            }
+        try:
+            tg._call_api(
+                "sendMessage",
+                {
+                    "chat_id": tg._guardian_chat_id,
+                    "text": "Dwarapala test alert: family alerts are working.",
+                },
+                timeout=10,
+            )
+            return {
+                "sent": True,
+                "channel": "telegram",
+                "detail": "Test alert sent to Telegram.",
+            }
+        except Exception:
+            return {
+                "sent": False,
+                "channel": "telegram",
+                "detail": "Failed to send Telegram test alert.",
+            }
+
+    @router.post("/reset")
+    def post_reset(
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, bool]:
+        _require_pin(x_demo_pin)
+        scoreboard.reset()
+        wallet.reset()
+        with runs_lock:
+            runs_by_request_id.clear()
+        return {"ok": True}
 
     return router
