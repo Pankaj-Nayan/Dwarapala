@@ -95,7 +95,7 @@ The system has two trust zones and one downstream system:
 ### 3.7 Deterministic Policy Engine (`gateway/policy/`, trusted, the core)
 - A **pure function**: `(mandate, payment request, merchant validation result, transaction state) → decision`.
 - No network access, no AI calls, no randomness, no clock reads except a time value passed in. Same inputs, same output.
-- Evaluates all **11 rules** in order and collects **all** violations rather than stopping at the first, so the explanation is complete:
+- Evaluates all **13 rules** (`CHECK_NAMES`) in order and collects **all** violations rather than stopping at the first, so the explanation is complete:
 
 | # | Check name | Checks |
 |---|---|---|
@@ -109,7 +109,9 @@ The system has two trust zones and one downstream system:
 | 8 | `amount_within_limit` | `amount_paise` <= `mandate.max_amount_paise` |
 | 9 | `within_total_budget` | `spent_paise + amount_paise` <= `mandate.total_budget_paise` |
 | 10 | `category_allowed` | `item_category` is in `mandate.allowed_categories` |
-| 11 | `amount_matches_merchant_price` | *(Being added in parallel)* `amount_paise` must equal the trusted merchant catalog price for `item_id`; the gateway never takes price from the agent |
+| 11 | `amount_matches_merchant_price` | `amount_paise` must equal the trusted merchant catalog price for `item_id`; the gateway never takes price from the agent |
+| 12 | `within_payment_rate` | Payments in the last 10 minutes < `mandate.max_payments_per_10min` (if set). Counted under the mandate lock; released if a payment is not executed |
+| 13 | `mandate_signature_valid` | The stored mandate still matches the ML-DSA-65 signature made when the user created it (`gateway/passport.py`). A missing or failed check blocks |
 
 ### 3.8 Audit module (`gateway/audit/`, trusted) — Agent Black Box
 - Records each request (with `authorization_token` stripped) in a **hash-chained, tamper-evident log** (`AuditRecorder`: `index`, `prev_hash`, `record_hash = SHA-256(prev_hash + canonical_json)`).
@@ -122,10 +124,10 @@ The system has two trust zones and one downstream system:
 - Accepts a payment only with a valid **authorization token** issued by the gateway. The token is single-use and bound to the exact payee, amount and mandate.
 - Rejects anything else, including direct calls from the agent.
 
-### 3.10 Frontend / Demo interface (`frontend/`)
-- Shows the demonstration: the mandate, the agent's actions, the request and the gateway's decision.
-- It is a **viewer**. It must never be able to authorize a payment by itself.
-- Its form (CLI output vs. web page) is a [pending decision](DECISIONS.md). A full web page is a later-stage feature.
+### 3.10 Frontend / Demo interface (`web/`, `demo_harness/`)
+- A phone web app (`/app/`) and a live 3D landing page (`/app/landing.html`), backed by `/demo/*` ([UI_CONTRACT.md](UI_CONTRACT.md)).
+- `demo_harness` calls the gateway **over HTTP like any agent**; state-changing calls need the demo PIN (`X-Demo-Pin`).
+- It is a **viewer and a user console**. It can never authorize a payment by itself; all API and attacker text is rendered with `textContent`.
 
 ## 4. End-to-End Request Flow
 
@@ -244,9 +246,38 @@ Each failure must result in a **block** or a **safe error**. None may result in 
 
 ## 9. Optional / Later-Stage Extensions (outside the core)
 
+> Built since: the web app, the MCP Agent Door, Telegram family approval and Razorpay test mode (see §10). WhatsApp and ContextForge remain future work.
+
 These must sit **outside** the core dependency chain. The gateway must build, run and pass its tests without any of them.
 
 - Web page (full UI)
 - MCP integration, e.g. exposing the gateway as a tool for agents
 - WhatsApp integration, e.g. user notifications or mandate approval
 - ContextForge, as an optional advanced feature
+
+## 10. As Built (v1.0)
+
+```
+                 ┌──────────── demo_server.py (one process, port 8001) ────────────┐
+ phone / laptop  │  /app  (web/)          /demo/* (demo_harness, PIN)              │
+ ───────────────▶│  /mcp  (Agent Door, MCP tools)  ──HTTP──┐                       │
+ CLI agents ─────┼──────────────────────────────────HTTP───▶│ gateway/ (FastAPI)    │
+ (agent/, Granite)│                                          │  13 checks, lock,    │
+                 │  /razorpay (test mode)                   │  passport, audit     │
+                 │  Telegram poller (lifespan) ◀── approvals┘   │ single-use token │
+                 │                                              ▼                  │
+                 │                                     payment_sandbox (rail)      │
+                 └─────────────────────────────────────────────────────────────────┘
+```
+
+| Component | Path | Trust | Notes |
+|---|---|---|---|
+| Gateway | `gateway/` | trusted | No AI imports. `routes.py` orchestrates; `policy/engine.py` is pure; `mandate/store.py` holds mandates, spend, payment times and passports under a per-mandate lock |
+| Mandate Passport | `gateway/passport.py` | trusted | ML-DSA-65 keypair per process; signs canonical mandate JSON at creation; verify on every request (hash fast path, full verify on mismatch) |
+| Sandbox rail | `payment_sandbox/` | downstream | Accepts only single-use HMAC tokens bound to payee, amount, mandate and request |
+| Agents | `agent/` | untrusted | Scripted, naive Granite, isolated CaMeL-style Granite; HTTP only via `agent/gateway_client.py` |
+| Agent Door | `integrations/agent_door/` | untrusted side | MCP tools call the same `POST /payment-requests` path; no mandate-changing tools |
+| Demo harness | `demo_harness/` | console | Planner (rules + Granite), Scam Lab, Check Before Pay, X-Ray, Shield (advisory), Black Box, scoreboard |
+| Kannada Shield | `demo_harness/shield.py` | advisory | Rules + translate (Granite) + IBM Granite Guardian; never imported by `gateway/` |
+| Family approval | `integrations/telegram/` | user channel | PENDING_APPROVAL above Rs 2,500 when enabled; spend reserved, released on deny/expiry |
+| Razorpay | `integrations/razorpay/` | optional | Test keys only (`rzp_test_`) |
