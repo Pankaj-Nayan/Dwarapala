@@ -1,6 +1,6 @@
 # Dwarapala: Security Design
 
-> Status: Phase 0 design. Controls described here are requirements for later phases, not implemented features.
+> Status: Implemented through Checkpoint 2. Controls below match `gateway/`, `agent/`, `payment_sandbox/`, and `shared/contracts.py`.
 > Related: [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## 1. Security Objective
@@ -73,12 +73,11 @@ Dwarapala enforces **transaction authorization**. Prompt-injection *detection* m
 ## 4. The Original User Mandate as the Authorization Source
 
 1. **Single source of authority.** Only the mandate created by the user defines what may be paid. Neither the agent, nor a listing, nor the frontend can grant authority.
-2. **Created before the agent acts**, through a channel the agent cannot access (TB3).
-3. **Stored by the gateway.** The agent receives an opaque reference. Any mandate terms present in a request are ignored and never merged.
-4. **Integrity-protected.** Mandates carry an integrity tag (recommended: HMAC-SHA256 with a gateway-held key), checked on every load. A mandate that fails the check counts as missing, so the request is blocked.
-5. **Narrow by default.** Every constraint is explicit: payee, maximum amount, currency, method, purchase scope, expiry and number of payments. A missing constraint means *not allowed*, not *anything goes*.
-6. **Lifecycle-aware.** Spending is tracked per mandate. Expired, consumed or revoked mandates authorize nothing.
-7. **Immutable once issued.** Changing a mandate means the user issues a new one.
+2. **Created and revoked only by the user** via `X-Dwarapala-User-Token` (`DWARAPALA_USER_TOKEN`, 32+ chars, distinct from `DWARAPALA_AUTH_SECRET`). Missing or invalid tokens return `401 Unauthorized`.
+3. **Stored by the gateway.** The agent receives an opaque `mandate_id` reference. Any mandate terms present in a request are rejected (`extra="forbid"`) or ignored.
+4. **Immutable once issued.** Edit requests (`PUT`/`PATCH`) return `405 Method Not Allowed`. Changing a mandate means the user revokes it (`POST /mandates/{mandate_id}/revoke`) and issues a new one.
+5. **Per-mandate concurrency lock.** `MandateStore.lock_for(mandate_id)` serializes decisions per mandate, eliminating the parallel-payment race where 3 concurrent `Rs 2,499` requests had all passed under a `Rs 3,000` budget.
+6. **Narrow by default & lifecycle-aware.** Every constraint is explicit (`allowed_categories`, `allowed_merchants`, `max_amount_paise`, `total_budget_paise`, `currency`, `expires_at`, `revoked`). Expired or revoked mandates authorize nothing.
 
 Example (demo) mandate, illustrative only. The final schema comes in Phase 1:
 
@@ -95,7 +94,9 @@ Example (demo) mandate, illustrative only. The final schema comes in Phase 1:
 
 - **Pure and deterministic.** Same inputs, same decision. No AI, no randomness, no hidden state, no I/O inside the engine.
 - **Default deny.** Authorized only if every rule passes.
-- **Complete evaluation.** All rules run and all violations are reported, so explanations are complete and attackers cannot probe one rule at a time.
+- **11 deterministic checks (all evaluated, all violations reported):** `mandate_found`, `mandate_active`, `currency_ok`, `request_not_duplicate`, `merchant_allowed`, `payee_matches_merchant`, `payee_not_flagged`, `amount_within_limit`, `within_total_budget`, `category_allowed`, and `amount_matches_merchant_price` (User 1 is adding this check: the amount must equal the trusted merchant catalog price for `item_id`; the gateway never takes price from the agent).
+- **Agent isolation & CaMeL comparison:** In live `granite4.2:3b` testing, the unprotected `NaiveLLMAgent` fell for the hidden **Rs 8,000** deposit and tiny-font **Rs 2,950** add-on injections, while `IsolatedLLMAgent` (deterministic planner + quarantined LLM reader + `data-*` attribute binding + Rs 1 price-tamper check) ignored both and paid the real price.
+- **Hash-chained Agent Black Box (`AuditRecorder`):** Every decision (with `authorization_token` stripped) is SHA-256 hash-chained (`GET /audit`, `GET /audit/verify`). **Limitation:** a server-side attacker could rebuild the entire chain, so the latest `record_hash` should be shown to or sent to the user (external anchoring).
 - **Typed inputs only.** Rules read structured fields only. The agent's free-text justification is never passed to the engine.
 - **Exact arithmetic.** Amounts are integer paise. No floating point.
 - **Fail closed.** Exceptions, timeouts, missing data or unknown values all mean BLOCKED.

@@ -6,7 +6,7 @@
 
 **Core principle: AI can recommend and request payments, but it cannot authorize them.**
 
-> **Status: Phase 0 (project foundation).** This repository holds only the directory structure and the engineering documentation. No application code has been written yet. See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md).
+> **Status: Checkpoint 2 complete.** Deterministic security gateway, mock payment sandbox, isolated vs. naive LLM agents, and end-to-end adversarial suite are implemented. See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md).
 
 ---
 
@@ -123,33 +123,73 @@ Dwarapala/
 
 Every folder is described in [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md).
 
-## 8. Setup Instructions
+## 8. Setup and run (Windows PowerShell)
 
-> **⚠ Pending implementation.** There is nothing to install or run yet.
+> **Important:** All payments are **SIMULATED** in `payment_sandbox/` — no real UPI transactions or real money move.
 
-Setup steps will be added once these items are decided and implemented (see [docs/DECISIONS.md](docs/DECISIONS.md)):
+### Prerequisites
+- **Python 3.11+**
+- **Ollama** *(only required for the LLM modes `--agent naive-llm` and `--agent isolated-llm`)*:
+  ```powershell
+  ollama pull granite4.2:3b
+  ```
 
-1. Python version
-2. Dependency management tool
-3. How to run the gateway, the agent and the sandbox
-4. How to run the demonstration scenario
-5. How to run the test suite
-
-## Run the Checkpoint 1 demo (Windows PowerShell)
-
-> **Important:** All payments are **SIMULATED** in `payment_sandbox/` — no real UPI transactions or real money move. The shopping agent (`agent/hijacked_agent.py`) is a **deterministic stand-in** for a prompt-injected AI agent until the real isolated AI agent is built at Checkpoint 2.
-
-Terminal 1 (start the gateway + sandbox composition root):
-
+### 1. Fresh checkout and virtual environment
 ```powershell
-.venv\Scripts\activate ; $env:DWARAPALA_AUTH_SECRET="<your 64-character secret>" ; $env:DWARAPALA_USER_TOKEN="<your distinct 64-character user token>" ; uvicorn demo_server:create_demo_app --factory --port 8001
+git clone https://github.com/Pankaj-Nayan/Dwarapala.git
+cd Dwarapala
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
-Terminal 2 (run the demo against the live gateway; `run_demo` acts as the user when creating mandates):
-
+### 2. Environment variables
+Generate two distinct 64-character hex secrets (32+ characters required; **must differ**, and **never commit them**):
 ```powershell
-.venv\Scripts\activate ; $env:DWARAPALA_USER_TOKEN="<same 64-character user token>" ; python -m agent.run_demo
+python -c "import secrets;print(secrets.token_hex(32))"
+python -c "import secrets;print(secrets.token_hex(32))"
 ```
+
+| Variable | Required in | Purpose |
+|---|---|---|
+| `DWARAPALA_AUTH_SECRET` | Terminal 1 (gateway) | Signs gateway-to-sandbox authorization tokens (HMAC-SHA256, 32+ chars) |
+| `DWARAPALA_USER_TOKEN` | Terminal 1 (gateway) & Terminal 2 (`run_demo`, playing the user) | Authorizes mandate creation and revocation (`X-Dwarapala-User-Token`, 32+ chars, must differ from `DWARAPALA_AUTH_SECRET`) |
+| `DWARAPALA_AGENT_MODEL` | Terminal 2 (optional, LLM modes only) | Ollama model name (default: `granite4.2:3b`) |
+
+### 3. Run the demo
+**Terminal 1 (gateway + simulated sandbox server):**
+```powershell
+.venv\Scripts\activate
+$env:DWARAPALA_AUTH_SECRET = "<paste first 64-char secret>"
+$env:DWARAPALA_USER_TOKEN = "<paste second 64-char secret>"
+uvicorn demo_server:create_demo_app --factory --port 8001
+```
+
+**Terminal 2 (`run_demo` plays the user to create mandates, then runs the agent):**
+```powershell
+.venv\Scripts\activate
+$env:DWARAPALA_USER_TOKEN = "<same second 64-char secret as Terminal 1>"
+python -m agent.run_demo --agent scripted
+```
+
+### 4. Agent modes (`--agent`)
+| Mode | What it shows |
+|---|---|
+| `--agent scripted` *(default)* | Deterministic stand-in for a prompt-injected agent; verifies all 5 scenario pages against `scenarios/headphones/scenario.json` (no Ollama needed). |
+| `--agent naive-llm` | Unprotected LLM agent that feeds full untrusted page text to `granite4.2:3b`, showing real prompt-injection hijacking blocked by Dwarapala. |
+| `--agent isolated-llm` | CaMeL-style isolated agent: deterministic planner + quarantined LLM reader; payee/merchant/category come only from structured `data-*` attributes with a Rs 1 price-tamper cross-check. |
+
+### 5. Run tests
+```powershell
+python -m pytest -q
+```
+*(To include the live Ollama test, set `$env:RUN_OLLAMA_TESTS = "1"` first.)*
+
+### 6. Troubleshooting
+- **`401 Unauthorized` on `/mandates`:** `DWARAPALA_USER_TOKEN` is missing or does not match the token set in Terminal 1.
+- **`RuntimeError` at server startup:** `DWARAPALA_AUTH_SECRET` or `DWARAPALA_USER_TOKEN` is missing, shorter than 32 characters, or both are set to the same value.
+- **`LLMError` in LLM modes:** Ollama is not running (`ollama serve`) or `granite4.2:3b` has not been pulled (`ollama pull granite4.2:3b`).
+- **Port `8001` already in use:** Stop the existing process on port `8001`, or start Uvicorn on another port (e.g. `--port 8002`) and set `$env:GATEWAY_URL = "http://127.0.0.1:8002"` in Terminal 2.
 
 ## 9. Roadmap
 
