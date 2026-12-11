@@ -1124,6 +1124,18 @@ def create_demo_router(
     def get_limits() -> dict[str, bool]:
         return {"supported": True}
 
+    @router.get("/mcp")
+    def get_mcp(http_request: Request) -> dict[str, object]:
+        door = getattr(http_request.app.state, "agent_door", None)
+        if door is None:
+            return {"enabled": False, "endpoint": "", "tools": [], "recent_calls": []}
+        return {
+            "enabled": True,
+            "endpoint": str(http_request.base_url).rstrip("/") + "/mcp",
+            "tools": door.tools(),
+            "recent_calls": door.recent_calls(),
+        }
+
     @router.get("/capabilities")
     def get_capabilities() -> dict[str, dict[str, bool]]:
         return {
@@ -1139,7 +1151,7 @@ def create_demo_router(
                 "family": True,
                 "settings": True,
                 "limits": True,
-                "agentdoor": False,
+                "agentdoor": True,
                 "passport": True,
                 "shield": True,
             }
@@ -1204,9 +1216,13 @@ def create_demo_router(
 
     @router.post("/reset")
     def post_reset(
+        http_request: Request,
         x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
     ) -> dict[str, bool]:
         _require_pin(x_demo_pin)
+        door = getattr(http_request.app.state, "agent_door", None)
+        if door is not None:
+            door.reset()
         scoreboard.reset()
         wallet.reset()
         with runs_lock:

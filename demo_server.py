@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
@@ -22,11 +24,32 @@ from agent.llm import LLMProvider
 from demo_harness import create_demo_router
 from demo_harness.shield import GuardianProvider
 from gateway.app import create_app
+from integrations.agent_door import AgentDoor
 from integrations.telegram import TelegramNotifier
 from payment_sandbox.sandbox import execute_payment
-from shared.contracts import Decision, PaymentRequest, SandboxTransaction
+from shared.contracts import (
+    PAYMENT_RATE_WINDOW_SECONDS,
+    Decision,
+    PaymentRequest,
+    SandboxTransaction,
+)
 
 _WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+class _McpExactPath:
+    """ASGI middleware: serve POST /mcp directly instead of a 307 to /mcp/.
+
+    Some MCP clients do not re-send a POST body across a redirect.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") == "http" and scope.get("path") == "/mcp":
+            scope = dict(scope, path="/mcp/", raw_path=b"/mcp/")
+        await self.app(scope, receive, send)
 
 
 class SandboxRail:
@@ -42,12 +65,43 @@ def create_demo_app(
 ) -> FastAPI:
     """Create the gateway FastAPI app wired to sandbox, /demo API, and /app UI."""
     telegram_notifier = TelegramNotifier()
+    app_ref: dict[str, FastAPI] = {}
+
+    def _mandate_summary(mandate_id: str) -> dict[str, Any] | None:
+        """Read-only mandate view for MCP agents. No tokens, no signatures."""
+        store = app_ref["app"].state.store
+        mandate = store.get(mandate_id)
+        if mandate is None:
+            return None
+        spent = store.get_spent(mandate_id)
+        since = datetime.now(timezone.utc) - timedelta(seconds=PAYMENT_RATE_WINDOW_SECONDS)
+        return {
+            "mandate_id": mandate.mandate_id,
+            "purpose": mandate.purpose,
+            "allowed_categories": list(mandate.allowed_categories),
+            "allowed_merchants": list(mandate.allowed_merchants),
+            "limit_paise": mandate.max_amount_paise,
+            "budget_paise": mandate.total_budget_paise,
+            "spent_paise": spent,
+            "remaining_paise": max(0, mandate.total_budget_paise - spent),
+            "family_approval_above_paise": mandate.approval_above_paise,
+            "max_payments_per_10min": mandate.max_payments_per_10min,
+            "recent_payments": store.count_payments_since(mandate_id, since),
+            "expires_at": mandate.expires_at.isoformat(),
+            "revoked": store.is_revoked(mandate_id),
+        }
+
+    agent_door = AgentDoor(summary_provider=_mandate_summary)
+    mcp_app = agent_door.mcp.streamable_http_app()  # creates the session manager
 
     @asynccontextmanager
     async def _lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
+        # FastAPI does not run a mounted app's lifespan, so the MCP session
+        # manager is started here, next to the Telegram poller.
         telegram_notifier.start()
         try:
-            yield
+            async with agent_door.mcp.session_manager.run():
+                yield
         finally:
             telegram_notifier.stop()
 
@@ -56,6 +110,8 @@ def create_demo_app(
         notifier=telegram_notifier,
         lifespan=_lifespan,
     )
+    app_ref["app"] = app
+    app.state.agent_door = agent_door
     telegram_notifier.set_resolver(
         lambda request_id, approve: app.state.approvals.resolve(
             request_id, approve=approve
@@ -75,6 +131,8 @@ def create_demo_app(
         ),
         prefix="/demo",
     )
+    app.mount("/mcp", mcp_app, name="mcp")  # Agent Door: MCP Streamable HTTP
+    app.add_middleware(_McpExactPath)
     if _WEB_DIR.is_dir():
         app.mount("/app", StaticFiles(directory=str(_WEB_DIR), html=True), name="app")
     app.include_router(__import__("integrations.razorpay", fromlist=["create_razorpay_router"]).create_razorpay_router(), prefix="/razorpay")  # Razorpay
