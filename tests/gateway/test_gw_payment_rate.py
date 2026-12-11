@@ -107,9 +107,9 @@ def _client(limit: int | None, clock: Clock, rail: FakeRail | None = None) -> Te
     return client
 
 
-def test_check_is_last_in_check_names() -> None:
-    assert CHECK_NAMES[-1] == "within_payment_rate"
-    assert CHECK_NAMES.index("amount_matches_merchant_price") == len(CHECK_NAMES) - 2
+def test_check_is_appended_after_the_original_eleven() -> None:
+    assert CHECK_NAMES.index("within_payment_rate") == 11
+    assert CHECK_NAMES.index("amount_matches_merchant_price") == 10
 
 
 def test_third_payment_within_10_minutes_is_blocked() -> None:
