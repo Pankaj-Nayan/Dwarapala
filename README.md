@@ -10,7 +10,7 @@
 
 ---
 
-## 1. Problem Statement
+## 1. Problem Statement.
 
 Autonomous AI agents are starting to shop, book and pay for things on behalf of users. To be useful, they read untrusted content such as merchant listings, product pages, reviews and emails. That content can contain **prompt injection**: text written to manipulate the agent into doing something the user never asked for.
 
