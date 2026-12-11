@@ -72,4 +72,5 @@ def create_demo_app(llm_provider: LLMProvider | None = None) -> FastAPI:
     )
     if _WEB_DIR.is_dir():
         app.mount("/app", StaticFiles(directory=str(_WEB_DIR), html=True), name="app")
+    app.include_router(__import__("integrations.razorpay", fromlist=["create_razorpay_router"]).create_razorpay_router(), prefix="/razorpay")  # Razorpay
     return app

@@ -1,1 +1,1 @@
-"""External notification and payment integrations (composition-root only)."""
+"""Optional third-party integrations (outside the core gateway)."""

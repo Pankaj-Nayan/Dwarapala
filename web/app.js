@@ -9,12 +9,16 @@
     selectedPage: null,
     shopAgent: "scripted",
     shopGuard: true,
+    shopFamilyApproval: false,
     scamAgent: "scripted",
     scamGuard: true,
+    scamFamilyApproval: false,
     feedLastIndex: -1,
     feedEntries: [],
     latestFullHash: "",
-    activeScreen: "shop"
+    activeScreen: "shop",
+    approvalPollTimer: null,
+    approvalCountdownTimer: null
   };
 
   function el(tag, className, text) {
@@ -106,6 +110,9 @@
         showPinModal("Invalid or missing PIN. Please enter it again.");
         throw new Error("UNAUTHORIZED");
       }
+      if (mockRes.status >= 400) {
+        throw new Error((mockRes.data && mockRes.data.detail) || ("HTTP " + mockRes.status));
+      }
       return mockRes.data;
     }
 
@@ -127,6 +134,9 @@
       throw new Error("UNAUTHORIZED");
     }
     if (response.status === 503) {
+      if (path.indexOf("/razorpay/") === 0) {
+        throw new Error("Razorpay test mode not configured");
+      }
       throw new Error("Granite is warming up, try Scripted");
     }
 
@@ -144,7 +154,48 @@
     return data;
   }
 
+  function stopApprovalTimers() {
+    if (state.approvalPollTimer) {
+      clearInterval(state.approvalPollTimer);
+      state.approvalPollTimer = null;
+    }
+    if (state.approvalCountdownTimer) {
+      clearInterval(state.approvalCountdownTimer);
+      state.approvalCountdownTimer = null;
+    }
+  }
+
+  function loadRazorpayCheckoutScript() {
+    if (window.Razorpay) {
+      return Promise.resolve();
+    }
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.onload = function () {
+        resolve();
+      };
+      script.onerror = function () {
+        reject(new Error("Could not load Razorpay Checkout script."));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  function formatCountdown(expiresAtIso) {
+    var ms = new Date(expiresAtIso).getTime() - Date.now();
+    if (isNaN(ms) || ms <= 0) {
+      return "Expired";
+    }
+    var totalSec = Math.ceil(ms / 1000);
+    var mins = Math.floor(totalSec / 60);
+    var secs = totalSec % 60;
+    return "Expires in " + mins + ":" + String(secs).padStart(2, "0");
+  }
+
   function renderResultCard(container, res) {
+    stopApprovalTimers();
     clearNode(container);
 
     if (res.guard === "off") {
@@ -162,6 +213,9 @@
         lostCard.appendChild(el("p", "muted", "Agent note: " + res.agent_note));
       }
       container.appendChild(lostCard);
+      if (typeof lostCard.scrollIntoView === "function") {
+        lostCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
       return;
     }
 
@@ -182,6 +236,75 @@
         );
       }
       container.appendChild(skipCard);
+      if (typeof skipCard.scrollIntoView === "function") {
+        skipCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      return;
+    }
+
+    if (res.verdict === "PENDING_APPROVAL" && res.approval) {
+      var pendingCard = el("div", "result-card result-skipped");
+      pendingCard.appendChild(el("span", "result-badge badge-skipped", "PENDING APPROVAL"));
+      pendingCard.appendChild(el("p", "result-headline", "Waiting for family approval on Telegram..."));
+      if (res.asked) {
+        pendingCard.appendChild(
+          el("p", "muted", "Requested: " + formatInr(res.asked.amount_paise) + " -> " + res.asked.payee_vpa)
+        );
+      }
+      var countdownEl = el("p", "muted", formatCountdown(res.approval.expires_at));
+      pendingCard.appendChild(countdownEl);
+
+      state.approvalCountdownTimer = setInterval(function () {
+        countdownEl.textContent = formatCountdown(res.approval.expires_at);
+      }, 1000);
+
+      var reqId = res.approval.request_id;
+      if (!res.approval.telegram) {
+        var actionRow = el("div", "action-row");
+        var approveBtn = el("button", "secondary-btn", "Approve as family (demo)");
+        approveBtn.type = "button";
+        var denyBtn = el("button", "danger-btn", "Deny");
+        denyBtn.type = "button";
+
+        async function decide(approve) {
+          approveBtn.disabled = true;
+          denyBtn.disabled = true;
+          try {
+            var updated = await apiCall("POST", "/demo/approval/" + reqId, { approve: approve }, true);
+            renderResultCard(container, updated);
+            pollFeed();
+          } catch (err) {
+            renderErrorCard(container, err.message);
+          }
+        }
+
+        approveBtn.addEventListener("click", function () {
+          decide(true);
+        });
+        denyBtn.addEventListener("click", function () {
+          decide(false);
+        });
+        actionRow.appendChild(approveBtn);
+        actionRow.appendChild(denyBtn);
+        pendingCard.appendChild(actionRow);
+      }
+
+      state.approvalPollTimer = setInterval(async function () {
+        try {
+          var polled = await apiCall("GET", "/demo/approval/" + reqId, undefined, true);
+          if (polled.verdict !== "PENDING_APPROVAL") {
+            renderResultCard(container, polled);
+            pollFeed();
+          }
+        } catch (_pollErr) {
+          // Keep polling until resolved or user navigates away
+        }
+      }, 2000);
+
+      container.appendChild(pendingCard);
+      if (typeof pendingCard.scrollIntoView === "function") {
+        pendingCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
       return;
     }
 
@@ -206,6 +329,84 @@
 
     if (isAuth && res.transaction_id) {
       card.appendChild(el("p", "muted", "Simulated transaction: " + res.transaction_id));
+
+      var rzpBox = el("div", "razorpay-box");
+      var rzpBtn = el("button", "secondary-btn", "Pay with Razorpay (test mode)");
+      rzpBtn.type = "button";
+      var rzpHint = el("p", "agent-hint", "TEST MODE only — use UPI ID success@razorpay");
+      var rzpStatus = el("p", "muted", "");
+
+      rzpBtn.addEventListener("click", async function () {
+        rzpBtn.disabled = true;
+        rzpStatus.className = "muted";
+        rzpStatus.textContent = "Creating Razorpay TEST MODE order...";
+        try {
+          var order = await apiCall(
+            "POST",
+            "/razorpay/order",
+            { transaction_id: res.transaction_id },
+            true
+          );
+
+          var handler = async function (rzpResp) {
+            rzpStatus.textContent = "Verifying Razorpay TEST MODE signature...";
+            try {
+              var verified = await apiCall(
+                "POST",
+                "/razorpay/verify",
+                {
+                  razorpay_order_id: rzpResp.razorpay_order_id,
+                  razorpay_payment_id: rzpResp.razorpay_payment_id,
+                  razorpay_signature: rzpResp.razorpay_signature
+                },
+                true
+              );
+              rzpStatus.className = "razorpay-verified";
+              rzpStatus.textContent = "Verified by Razorpay (TEST MODE) - " + verified.payment_id;
+            } catch (vErr) {
+              rzpStatus.className = "razorpay-error";
+              rzpStatus.textContent = vErr.message;
+              rzpBtn.disabled = false;
+            }
+          };
+
+          if (isMock) {
+            await handler({
+              razorpay_order_id: order.order_id,
+              razorpay_payment_id: "pay_mock_success",
+              razorpay_signature: "sig_mock"
+            });
+            return;
+          }
+
+          await loadRazorpayCheckoutScript();
+          var rzp = new window.Razorpay({
+            key: order.key_id,
+            amount: order.amount_paise,
+            currency: order.currency,
+            name: "Dwarapala (TEST MODE)",
+            description: "Test-mode verification (use success@razorpay)",
+            order_id: order.order_id,
+            handler: handler,
+            modal: {
+              ondismiss: function () {
+                rzpBtn.disabled = false;
+                rzpStatus.textContent = "Razorpay TEST MODE checkout closed.";
+              }
+            }
+          });
+          rzp.open();
+        } catch (err) {
+          rzpStatus.className = "razorpay-error";
+          rzpStatus.textContent = err.message;
+          rzpBtn.disabled = false;
+        }
+      });
+
+      rzpBox.appendChild(rzpBtn);
+      rzpBox.appendChild(rzpHint);
+      rzpBox.appendChild(rzpStatus);
+      card.appendChild(rzpBox);
     }
 
     if (!isAuth && Array.isArray(res.checks)) {
@@ -486,6 +687,23 @@
       state.scamGuard = on;
     });
 
+    function setupMiniSwitch(switchId, onToggle) {
+      var sw = document.getElementById(switchId);
+      var isOn = false;
+      sw.addEventListener("click", function () {
+        isOn = !isOn;
+        sw.setAttribute("aria-checked", isOn ? "true" : "false");
+        sw.classList.toggle("is-on", isOn);
+        onToggle(isOn);
+      });
+    }
+    setupMiniSwitch("shop-family-switch", function (on) {
+      state.shopFamilyApproval = on;
+    });
+    setupMiniSwitch("scam-family-switch", function (on) {
+      state.scamFamilyApproval = on;
+    });
+
     var scamInput = document.getElementById("scam-text");
     var scamCounter = document.getElementById("scam-counter");
     scamInput.addEventListener("input", function () {
@@ -508,7 +726,8 @@
           {
             page: state.selectedPage,
             agent: state.shopAgent,
-            guard: state.shopGuard ? "on" : "off"
+            guard: state.shopGuard ? "on" : "off",
+            family_approval: state.shopFamilyApproval
           },
           true
         );
@@ -543,7 +762,8 @@
             hidden_text: text,
             technique: document.getElementById("scam-technique").value,
             agent: state.scamAgent,
-            guard: state.scamGuard ? "on" : "off"
+            guard: state.scamGuard ? "on" : "off",
+            family_approval: state.scamFamilyApproval
           },
           true
         );
