@@ -347,8 +347,41 @@ function start(){
  const pcoin=mkCoin();pcoin.scale.setScalar(1.5);pcoin.position.set(-7,1.75,-1);
  const pl=new THREE.SpotLight(0xFFCF85,4,14,.5,.6,1.2);pl.position.set(-7,6,1);pl.target=pillar;S.add(pl);
  const touch=new THREE.PointLight(0xFFD58C,0,6,2);touch.position.set(0,1.3,2.6);S.add(touch);
- const marbleC=cnv(1024,1024,(x,w,h)=>{x.fillStyle='#ECE5D8';x.fillRect(0,0,w,h);for(let v=0;v<30;v++){let px=Math.random()*w,py=Math.random()*h,a=Math.random()*6.28;x.strokeStyle=v%5?`rgba(120,110,98,${(.07+Math.random()*.16).toFixed(2)})`:`rgba(186,140,64,${(.12+Math.random()*.2).toFixed(2)})`;x.lineWidth=.6+Math.random()*2.4;x.beginPath();x.moveTo(px,py);for(let k=0;k<90;k++){a+=(Math.random()-.5)*.5;px+=Math.cos(a)*9;py+=Math.sin(a)*9;x.lineTo(px,py)}x.stroke()}});
- const marble=new THREE.MeshStandardMaterial({map:T(marbleC,true),roughness:.38,metalness:0,envMapIntensity:.6,skinning:true});
+ const skin=new THREE.MeshStandardMaterial({
+  color:new THREE.Color(0xD99875).convertSRGBToLinear(),roughness:.57,metalness:0,envMapIntensity:.4,skinning:true
+ });
+ skin.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+   #include <emissivemap_fragment>
+   float rimWarmth = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.5);
+   totalEmissiveRadiance += vec3(0.13, 0.038, 0.016) * rimWarmth;
+  `);
+ };
+ const traces=cnv(512,512,(ctx,w,h)=>{
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+  ctx.lineJoin='round';ctx.lineCap='round';
+  function trace(points){
+   ctx.beginPath();
+   const [x,y]=points[0];ctx.moveTo(x*w,y*h);
+   for(const [u,v] of points.slice(1))ctx.lineTo(u*w,v*h);
+   ctx.strokeStyle='#684200';ctx.lineWidth=7;ctx.stroke();
+   ctx.strokeStyle='#FFF4CE';ctx.lineWidth=2.6;ctx.stroke();
+   const [endX,endY]=points[points.length-1];
+   ctx.beginPath();ctx.arc(endX*w,endY*h,3.5,0,Math.PI*2);
+   ctx.fillStyle='#FFF4CE';ctx.fill();
+  }
+  for(const [row,start,end] of [[.35,.09,.67],[.44,.07,.83],[.53,.11,.89],[.62,.06,.73],[.71,.14,.58]]){
+   trace([[start,row+.09],[start+.20,row+.09],[start+.30,row],[end,row]]);
+  }
+  for(const [col,top,end] of [[.24,.10,.64],[.43,.17,.79],[.63,.13,.49],[.82,.02,.57]]){
+   trace([[col,top],[col,top+.16],[col-.08,top+.24],[col-.08,end]]);
+  }
+ });
+ const traceMap=T(traces,true);traceMap.flipY=false;
+ const gunmetal=new THREE.MeshStandardMaterial({
+  color:0x333B45,metalness:1,roughness:.3,envMapIntensity:1.2,
+  emissive:0xFFC65D,emissiveIntensity:1.7,emissiveMap:traceMap,skinning:true
+ });
  const hands=[],hcoin=mkCoin();
  function loadHand(url,dirX,onP){return new Promise(res=>{if(!THREE.GLTFLoader){res(null);return}
   const b64=(window.HANDS||{})[url];if(!b64){res(null);return}const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).buffer;
@@ -363,7 +396,7 @@ function start(){
    [['index-finger',[.05,.08,.06]],['middle-finger',[.16,.24,.16]],['ring-finger',[.22,.3,.2]],['pinky-finger',[.28,.34,.22]]].forEach(([fn,a])=>['phalanx-proximal','phalanx-intermediate','phalanx-distal'].forEach((pn,k)=>curl(fn+'-'+pn,a[k])));
    const ft=new THREE.Vector3(dirX,.16,-.1).normalize(),nt=new THREE.Vector3(-.12*dirX,.72,.68).normalize(),st=new THREE.Vector3().crossVectors(nt,ft).normalize();nt.crossVectors(ft,st);
    const Rm=new THREE.Matrix4().makeBasis(ft,st,nt).multiply(new THREE.Matrix4().makeBasis(f,sv,n).transpose());
-   m.traverse(o=>{if(o.isMesh){o.material=marble;o.frustumCulled=false}});
+   m.traverse(o=>{if(o.isMesh){o.material=dirX>0?skin:gunmetal;o.frustumCulled=false}});
    const holder=new THREE.Group();holder.add(m);holder.quaternion.setFromRotationMatrix(Rm);holder.scale.setScalar(12.5);holder.updateMatrixWorld(true);
    const tipOff=m.getObjectByName('index-finger-tip').getWorldPosition(new THREE.Vector3());holder.visible=false;S.add(holder);onP();res({holder,tipOff,dirX})}catch(e){console.error(e);res(null)}},()=>res(null))})}
  let nLoaded=0;const bump=()=>{nLoaded++;ibar.style.width=(8+nLoaded*46)+'%'};
