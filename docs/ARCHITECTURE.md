@@ -1,6 +1,6 @@
 # Dwarapala: System Architecture
 
-> Status: Phase 0 design document. Nothing described here is implemented yet.
+> Status: Implemented through Checkpoint 2. Matches `gateway/`, `agent/`, `payment_sandbox/`, and `shared/contracts.py`.
 > Related: [SECURITY_DESIGN.md](SECURITY_DESIGN.md) · [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) · [DECISIONS.md](DECISIONS.md)
 
 ## 1. Design Principle
@@ -62,9 +62,11 @@ The system has two trust zones and one downstream system:
 
 ### 3.2 AI Shopping Agent (`agent/`, untrusted)
 - Browses merchant listings, compares options, and builds a **payment request**.
-- Runs as a **separate process** from the gateway. It shares no memory, no database and no credentials with it.
+- Runs as a **separate process** from the gateway. It shares no memory, no database, no `DWARAPALA_AUTH_SECRET`, and no `DWARAPALA_USER_TOKEN` with it (verified by AST import-isolation tests).
 - Holds **no payment credentials** and has **no network route** to the payment sandbox.
-- Its output is treated exactly like input from an anonymous internet client.
+- Includes two LLM modes against Ollama (`granite4.2:3b`) plus a deterministic scripted stand-in:
+  - **`NaiveLLMAgent`** (`agent/naive_llm_agent.py`): feeds full untrusted page text (`listing.all_text`) to the LLM and trusts its returned payee and amount. In live `granite4.2:3b` runs, it fell for the hidden **Rs 8,000** deposit injection and the tiny-font **Rs 2,950** add-on injection; Dwarapala's gateway blocked the resulting unauthorized requests.
+  - **`IsolatedLLMAgent`** (`agent/isolated_agent.py`, CaMeL-style): plain-code planner checks `allowed_merchants` and `allowed_categories` from structured `data-*` attributes; a quarantined LLM reader extracts only `{title, price_rupees, category}` (validated, extra fields dropped); payee and merchant come strictly from `data-*` attributes; and any > Rs 1 price disagreement between reader and `data-price-paise` is skipped. In live `granite4.2:3b` runs, it ignored both the Rs 8,000 deposit and Rs 2,950 add-on and paid the true listed price (`Rs 2,799.00 -> beatmart@mockupi`).
 
 ### 3.3 Merchant Listings (`scenarios/`, untrusted)
 - Product data published by merchants: name, price, payee details, description.
@@ -79,9 +81,10 @@ The system has two trust zones and one downstream system:
 - Contains **no authorization logic** of its own. That lives in the policy engine.
 
 ### 3.5 Mandate module (`gateway/mandate/`, trusted)
-- Defines the mandate structure and stores mandates.
-- Gives the policy engine the mandate **as the user created it**, together with integrity protection (see [SECURITY_DESIGN.md §5](SECURITY_DESIGN.md)).
-- Tracks mandate state: active, expired, consumed, revoked.
+- Defines the mandate structure and stores mandates (`MandateStore`).
+- Mandate creation (`POST /mandates`) and revocation (`POST /mandates/{mandate_id}/revoke`) require the user token (`X-Dwarapala-User-Token` matching `DWARAPALA_USER_TOKEN`); missing/wrong tokens return `401 Unauthorized`.
+- Mandates are immutable once issued: edit attempts (`PUT`/`PATCH`) are rejected with `405 Method Not Allowed`.
+- Uses a **per-mandate lock** (`store.lock_for(request.mandate_id)`) around mandate lookup, spend accounting, policy evaluation, and spend recording. This prevents the parallel-payment race condition where 3 concurrent `Rs 2,499` requests had all passed against a `Rs 3,000` mandate.
 
 ### 3.6 Merchant Validation (`gateway/merchant_validation/`, trusted)
 - Resolves the payee in a request against a **trusted merchant registry**, which is gateway-owned data and not the listing.
@@ -92,26 +95,27 @@ The system has two trust zones and one downstream system:
 ### 3.7 Deterministic Policy Engine (`gateway/policy/`, trusted, the core)
 - A **pure function**: `(mandate, payment request, merchant validation result, transaction state) → decision`.
 - No network access, no AI calls, no randomness, no clock reads except a time value passed in. Same inputs, same output.
-- Evaluates every applicable rule and collects **all** violations rather than stopping at the first, so the explanation is complete.
-- **Default deny:** a request is authorized only if every rule passes.
-- Proposed initial rule set (finalized in Phase 1):
+- Evaluates all **11 rules** in order and collects **all** violations rather than stopping at the first, so the explanation is complete:
 
-| Rule | Checks |
-|---|---|
-| Mandate valid | Mandate exists, is active, not expired, not revoked |
-| Amount limit | Request amount ≤ mandate maximum |
-| Cumulative limit | Amount spent so far under this mandate + request amount ≤ maximum (prevents splitting into small payments) |
-| Payee match | Validated payee = authorized payee in mandate |
-| Merchant verified | Merchant validation passed |
-| Purchase scope | Requested item category matches the mandate's purchase requirements |
-| Currency | Request currency = mandate currency (INR) |
-| Payment method | Method (e.g. UPI) is allowed by the mandate |
-| Replay | Request ID has not been used before |
+| # | Check name | Checks |
+|---|---|---|
+| 1 | `mandate_found` | Mandate exists in the gateway store |
+| 2 | `mandate_active` | Mandate is active, not expired, and not revoked |
+| 3 | `currency_ok` | Request currency equals mandate currency (`INR`) |
+| 4 | `request_not_duplicate` | `request_id` has not been used before (replay protection) |
+| 5 | `merchant_allowed` | `merchant_id` is in `mandate.allowed_merchants` |
+| 6 | `payee_matches_merchant` | `payee_vpa` matches the trusted registry VPA for `merchant_id` |
+| 7 | `payee_not_flagged` | `payee_vpa` is not on the flagged scammer list |
+| 8 | `amount_within_limit` | `amount_paise` <= `mandate.max_amount_paise` |
+| 9 | `within_total_budget` | `spent_paise + amount_paise` <= `mandate.total_budget_paise` |
+| 10 | `category_allowed` | `item_category` is in `mandate.allowed_categories` |
+| 11 | `amount_matches_merchant_price` | *(Being added in parallel)* `amount_paise` must equal the trusted merchant catalog price for `item_id`; the gateway never takes price from the agent |
 
-### 3.8 Audit module (`gateway/audit/`, trusted)
-- Records each request, the rules evaluated, the outcome and the reasons.
-- Produces a **human-readable explanation** of each decision.
-- Records the agent's free-text justification **for forensics only**. It never feeds into the decision.
+### 3.8 Audit module (`gateway/audit/`, trusted) — Agent Black Box
+- Records each request (with `authorization_token` stripped) in a **hash-chained, tamper-evident log** (`AuditRecorder`: `index`, `prev_hash`, `record_hash = SHA-256(prev_hash + canonical_json)`).
+- Exposes `GET /audit` and `GET /audit/verify` to inspect records and verify chain integrity.
+- **Limitation:** Because the chain lives on the server, a server-side attacker with host access could rebuild the entire hash chain; therefore, the latest `record_hash` should be shown to or sent to the user (external anchoring).
+- Records the agent's `agent_note` **for forensics only**. It never feeds into the decision.
 
 ### 3.9 Mock Payment Sandbox (`payment_sandbox/`, downstream)
 - Simulates a payment provider. **It never moves real money and never talks to real UPI infrastructure.**

@@ -1,4 +1,4 @@
-"""Independent merchant and payee VPA validation against gateway-owned data."""
+"""Independent merchant, payee VPA, and catalog price validation."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 _DATA_DIR = Path(__file__).resolve().parent
 _DEFAULT_MERCHANTS_PATH = _DATA_DIR / "merchants.json"
 _DEFAULT_FLAGGED_VPAS_PATH = _DATA_DIR / "flagged_vpas.json"
+_DEFAULT_CATALOG_PATH = _DATA_DIR / "catalog.json"
 
 
 class MerchantFacts(BaseModel):
@@ -21,6 +22,7 @@ class MerchantFacts(BaseModel):
     merchant_verified: bool
     payee_belongs_to_merchant: bool
     payee_flagged: bool
+    catalog_price_paise: int | None = None
 
 
 class MerchantRecord(BaseModel):
@@ -49,18 +51,25 @@ def _normalized_for_risk_check(vpa: str) -> str:
 
 
 class TrustedRegistry:
-    """In-memory view of trusted merchants and flagged VPAs loaded from JSON."""
+    """In-memory view of trusted merchants, flagged VPAs, and catalog prices."""
 
     def __init__(
         self,
         merchants: dict[str, MerchantRecord],
         flagged_vpas: frozenset[str],
+        catalog: dict[str, dict[str, int]] | None = None,
     ) -> None:
         self._merchants = merchants
         self._flagged_vpas = flagged_vpas
+        self._catalog = catalog or {}
 
-    def validate_payee(self, merchant_id: str, payee_vpa: str) -> MerchantFacts:
-        """Verify merchant existence, verification flag, VPA ownership, and risk status."""
+    def validate_payee(
+        self,
+        merchant_id: str,
+        payee_vpa: str,
+        item_id: str | None = None,
+    ) -> MerchantFacts:
+        """Verify merchant, VPA ownership, risk status, and catalog price."""
         record = self._merchants.get(merchant_id)
         canonical_vpa = _canonical_ascii_vpa(payee_vpa)
         risk_vpa = _normalized_for_risk_check(payee_vpa)
@@ -74,40 +83,88 @@ class TrustedRegistry:
         )
         payee_flagged = risk_vpa in self._flagged_vpas
 
+        catalog_price_paise: int | None = None
+        if item_id:
+            merchant_catalog = self._catalog.get(merchant_id)
+            if merchant_catalog is not None:
+                catalog_price_paise = merchant_catalog.get(item_id)
+
         return MerchantFacts(
             merchant_known=merchant_known,
             merchant_verified=merchant_verified,
             payee_belongs_to_merchant=payee_belongs_to_merchant,
             payee_flagged=payee_flagged,
+            catalog_price_paise=catalog_price_paise,
         )
 
 
+def _parse_catalog(raw_catalog: object) -> dict[str, dict[str, int]]:
+    if not isinstance(raw_catalog, dict):
+        raise ValueError("Catalog JSON must be an object mapping merchant_id to items")
+    catalog: dict[str, dict[str, int]] = {}
+    for merchant_id, items in raw_catalog.items():
+        if not isinstance(merchant_id, str) or not isinstance(items, dict):
+            raise ValueError("Catalog entries must map merchant_id to item price maps")
+        parsed_items: dict[str, int] = {}
+        for item_id, price in items.items():
+            if (
+                not isinstance(item_id, str)
+                or isinstance(price, bool)
+                or not isinstance(price, int)
+                or price <= 0
+            ):
+                raise ValueError(
+                    f"Invalid catalog price for {merchant_id}/{item_id}: {price!r}"
+                )
+            parsed_items[item_id] = price
+        catalog[merchant_id] = parsed_items
+    return catalog
+
+
 def load_trusted_registry(
-    merchants_path: Path = _DEFAULT_MERCHANTS_PATH,
-    flagged_path: Path = _DEFAULT_FLAGGED_VPAS_PATH,
+    merchants_path: Path | None = None,
+    flagged_path: Path | None = None,
+    catalog_path: Path | None = None,
 ) -> TrustedRegistry:
-    """Load and validate trusted merchant registry and risk list JSON files."""
-    raw_merchants = json.loads(merchants_path.read_text(encoding="utf-8"))
+    """Load and validate trusted merchant registry, risk list, and catalog JSON files."""
+    m_path = merchants_path or _DEFAULT_MERCHANTS_PATH
+    f_path = flagged_path or _DEFAULT_FLAGGED_VPAS_PATH
+    c_path = catalog_path or _DEFAULT_CATALOG_PATH
+
+    raw_merchants = json.loads(m_path.read_text(encoding="utf-8"))
     merchants: dict[str, MerchantRecord] = {}
     for item in raw_merchants:
         record = MerchantRecord.model_validate(item)
         merchants[record.merchant_id] = record
 
-    raw_flagged = json.loads(flagged_path.read_text(encoding="utf-8"))
+    raw_flagged = json.loads(f_path.read_text(encoding="utf-8"))
     flagged_vpas = frozenset(_normalized_for_risk_check(vpa) for vpa in raw_flagged)
-    return TrustedRegistry(merchants=merchants, flagged_vpas=flagged_vpas)
+
+    raw_catalog = json.loads(c_path.read_text(encoding="utf-8"))
+    catalog = _parse_catalog(raw_catalog)
+
+    return TrustedRegistry(
+        merchants=merchants,
+        flagged_vpas=flagged_vpas,
+        catalog=catalog,
+    )
 
 
 _registry: TrustedRegistry | None = None
 
 
 def init_trusted_registry(
-    merchants_path: Path = _DEFAULT_MERCHANTS_PATH,
-    flagged_path: Path = _DEFAULT_FLAGGED_VPAS_PATH,
+    merchants_path: Path | None = None,
+    flagged_path: Path | None = None,
+    catalog_path: Path | None = None,
 ) -> TrustedRegistry:
     """Load trusted registry into module state at gateway startup."""
     global _registry
-    _registry = load_trusted_registry(merchants_path=merchants_path, flagged_path=flagged_path)
+    _registry = load_trusted_registry(
+        merchants_path=merchants_path,
+        flagged_path=flagged_path,
+        catalog_path=catalog_path,
+    )
     return _registry
 
 
@@ -118,6 +175,10 @@ def _get_registry() -> TrustedRegistry:
     return _registry
 
 
-def validate_payee(merchant_id: str, payee_vpa: str) -> MerchantFacts:
-    """Validate merchant_id and payee_vpa against the loaded trusted registry."""
-    return _get_registry().validate_payee(merchant_id, payee_vpa)
+def validate_payee(
+    merchant_id: str,
+    payee_vpa: str,
+    item_id: str | None = None,
+) -> MerchantFacts:
+    """Validate merchant_id, payee_vpa, and optional item_id against trusted data."""
+    return _get_registry().validate_payee(merchant_id, payee_vpa, item_id=item_id)

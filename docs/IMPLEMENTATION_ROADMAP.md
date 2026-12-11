@@ -80,13 +80,13 @@ Build the **security guarantee first**, then the AI. If time runs out, a working
 - **Exit:** a fresh checkout can run the demo by following the README.
 
 ### ✅ Checkpoint 2 Deliverables: Day 2, 7:00 AM
-| # | Deliverable |
-|---|---|
-| C2.1 | Isolated AI shopping agent (scripted + LLM-driven) |
-| C2.2 | Full malicious-listing scenario running end to end: ₹8,000 UPI request **blocked**, sandbox untouched |
-| C2.3 | Runnable demonstration with clear decision explanations |
-| C2.4 | Adversarial test suite covering the threat model |
-| C2.5 | Final documentation: setup, run, architecture matches implementation |
+| # | Deliverable | Status |
+|---|---|---|
+| C2.1 | Isolated AI shopping agent (scripted + LLM-driven) | ✅ Done |
+| C2.2 | Full malicious-listing scenario running end to end: ₹8,000 UPI request **blocked**, sandbox untouched | ✅ Done |
+| C2.3 | Runnable demonstration with clear decision explanations | ✅ Done |
+| C2.4 | Adversarial test suite covering the threat model | ✅ Done |
+| C2.5 | Final documentation: setup, run, architecture matches implementation | ✅ Done |
 
 ---
 

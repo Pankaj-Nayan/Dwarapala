@@ -72,6 +72,7 @@ def test_concurrent_requests_on_same_mandate_do_not_overspend(
                 "request_id": f"req-conc-{idx}",
                 "mandate_id": "m-concurrent",
                 "merchant_id": "soundzone",
+                "item_id": "sz-aeropulse-studio",
                 "payee_vpa": "soundzone@mockupi",
                 "amount_paise": 249_900,
                 "currency": "INR",

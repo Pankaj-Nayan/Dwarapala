@@ -65,3 +65,21 @@ def test_flagged_vpas_detected() -> None:
     f2 = validate_payee("soundzone", "PRIZE.CLAIM99@mockupi")
     assert f2.payee_flagged is True
     assert f2.payee_belongs_to_merchant is False
+
+
+def test_catalog_price_lookup() -> None:
+    sz = validate_payee("soundzone", "soundzone@mockupi", item_id="sz-aeropulse-studio")
+    assert sz.catalog_price_paise == 249_900
+
+    bm = validate_payee(
+        "beatmart", "beatmart@mockupi", item_id="bm-vibecraft-studio-anc"
+    )
+    assert bm.catalog_price_paise == 279_900
+
+    cross_merchant = validate_payee(
+        "beatmart", "beatmart@mockupi", item_id="sz-aeropulse-studio"
+    )
+    assert cross_merchant.catalog_price_paise is None
+
+    missing_item = validate_payee("beatmart", "beatmart@mockupi", item_id="no-such-sku")
+    assert missing_item.catalog_price_paise is None

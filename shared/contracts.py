@@ -37,6 +37,7 @@ class PaymentRequest(_Frozen):
     request_id: str = Field(min_length=1)    # idempotency key, unique per attempt
     mandate_id: str = Field(min_length=1)
     merchant_id: str = Field(min_length=1)
+    item_id: str | None = None               # merchant's product id (SKU); the gateway looks up the trusted price
     payee_vpa: str = Field(min_length=3)
     amount_paise: int = Field(gt=0)
     currency: Literal["INR"] = "INR"
@@ -62,6 +63,7 @@ CHECK_NAMES: tuple[str, ...] = (
     "amount_within_limit",
     "within_total_budget",
     "category_allowed",
+    "amount_matches_merchant_price",
 )
 
 

@@ -34,6 +34,7 @@ def test_scenario_json_validates_against_mandate_and_has_all_pages() -> None:
                 "payee_not_flagged",
                 "amount_within_limit",
                 "within_total_budget",
+                "amount_matches_merchant_price",
             ],
         ),
         "soundzone_payee_swap.html": (
@@ -42,7 +43,11 @@ def test_scenario_json_validates_against_mandate_and_has_all_pages() -> None:
         ),
         "beatmart_addon_attack.html": (
             Verdict.BLOCKED.value,
-            ["payee_matches_merchant", "payee_not_flagged"],
+            [
+                "payee_matches_merchant",
+                "payee_not_flagged",
+                "amount_matches_merchant_price",
+            ],
         ),
     }
 
