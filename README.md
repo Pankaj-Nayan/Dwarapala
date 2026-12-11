@@ -154,6 +154,7 @@ python -c "import secrets;print(secrets.token_hex(32))"
 |---|---|---|
 | `DWARAPALA_AUTH_SECRET` | Terminal 1 (gateway) | Signs gateway-to-sandbox authorization tokens (HMAC-SHA256, 32+ chars) |
 | `DWARAPALA_USER_TOKEN` | Terminal 1 (gateway) & Terminal 2 (`run_demo`, playing the user) | Authorizes mandate creation and revocation (`X-Dwarapala-User-Token`, 32+ chars, must differ from `DWARAPALA_AUTH_SECRET`) |
+| `DWARAPALA_DEMO_PIN` | Terminal 1 (server) | 4-8 digit PIN for the phone app's run buttons (sent as `X-Demo-Pin`) |
 | `DWARAPALA_AGENT_MODEL` | Terminal 2 (optional, LLM modes only) | Ollama model name (default: `granite4.2:3b`) |
 
 ### 3. Run the demo
@@ -162,6 +163,7 @@ python -c "import secrets;print(secrets.token_hex(32))"
 .venv\Scripts\activate
 $env:DWARAPALA_AUTH_SECRET = "<paste first 64-char secret>"
 $env:DWARAPALA_USER_TOKEN = "<paste second 64-char secret>"
+$env:DWARAPALA_DEMO_PIN = "4826"
 uvicorn demo_server:create_demo_app --factory --port 8001
 ```
 
@@ -188,6 +190,7 @@ python -m pytest -q
 ### 6. Troubleshooting
 - **`401 Unauthorized` on `/mandates`:** `DWARAPALA_USER_TOKEN` is missing or does not match the token set in Terminal 1.
 - **`RuntimeError` at server startup:** `DWARAPALA_AUTH_SECRET` or `DWARAPALA_USER_TOKEN` is missing, shorter than 32 characters, or both are set to the same value.
+- **`RuntimeError` mentioning `DWARAPALA_DEMO_PIN` at startup:** set it to 4-8 digits in Terminal 1.
 - **`LLMError` in LLM modes:** Ollama is not running (`ollama serve`) or `granite4.2:3b` has not been pulled (`ollama pull granite4.2:3b`).
 - **Port `8001` already in use:** Stop the existing process on port `8001`, or start Uvicorn on another port (e.g. `--port 8002`) and set `$env:GATEWAY_URL = "http://127.0.0.1:8002"` in Terminal 2.
 

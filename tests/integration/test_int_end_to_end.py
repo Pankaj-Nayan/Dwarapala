@@ -39,6 +39,7 @@ def _setup_env_and_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_ledger()
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_AUTH_SECRET)
     monkeypatch.setenv(USER_TOKEN_ENV, TEST_USER_TOKEN)
+    monkeypatch.setenv("DWARAPALA_DEMO_PIN", "1234")
 
 
 def test_end_to_end_headphone_scenarios() -> None:

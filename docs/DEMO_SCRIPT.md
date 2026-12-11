@@ -14,6 +14,7 @@ cd Dwarapala
 .venv\Scripts\activate
 $env:DWARAPALA_AUTH_SECRET = "<64-char-hex-secret-1>"
 $env:DWARAPALA_USER_TOKEN = "<64-char-hex-secret-2>"
+$env:DWARAPALA_DEMO_PIN = "4826"
 uvicorn demo_server:create_demo_app --factory --port 8001
 ```
 
