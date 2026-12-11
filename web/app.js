@@ -2,8 +2,45 @@
   "use strict";
 
   var PIN_STORAGE_KEY = "dwarapala_demo_pin";
+  var LANG_STORAGE_KEY = "dwarapala_lang";
   var params = new URLSearchParams(window.location.search);
   var isMock = params.get("mock") === "1" && Boolean(window.DWARAPALA_MOCK);
+
+  var KN_CHECKS = {
+    mandate_found: "ನಿಮ್ಮ ಅನುಮತಿ ಕಂಡುಬಂದಿಲ್ಲ",
+    mandate_active: "ನಿಮ್ಮ ಅನುಮತಿಯ ಅವಧಿ ಮುಗಿದಿದೆ ಅಥವಾ ರದ್ದಾಗಿದೆ",
+    currency_ok: "ಹಣ ರೂಪಾಯಿಯಲ್ಲಿ ಇಲ್ಲ",
+    request_not_duplicate: "ಈ ಪಾವತಿಯನ್ನು ಈಗಾಗಲೇ ಪ್ರಯತ್ನಿಸಲಾಗಿದೆ",
+    merchant_allowed: "ಈ ಅಂಗಡಿಗೆ ನೀವು ಅನುಮತಿ ನೀಡಿಲ್ಲ",
+    payee_matches_merchant: "ಹಣ ಪಡೆಯುವ UPI ID ಈ ಅಂಗಡಿಯದ್ದಲ್ಲ",
+    payee_not_flagged: "ಈ UPI ID ವಂಚನೆ ಪಟ್ಟಿಯಲ್ಲಿದೆ",
+    amount_within_limit: "ಮೊತ್ತ ನಿಮ್ಮ ಮಿತಿಯನ್ನು ಮೀರಿದೆ",
+    within_total_budget: "ಒಟ್ಟು ಖರ್ಚು ನಿಮ್ಮ ಬಜೆಟ್ ಮೀರುತ್ತದೆ",
+    category_allowed: "ಇದು ನೀವು ಕೇಳಿದ ವಸ್ತು ಅಲ್ಲ",
+    amount_matches_merchant_price: "ಕೇಳಿದ ಮೊತ್ತ ಅಂಗಡಿಯ ನಿಜವಾದ ಬೆಲೆಗೆ ಹೊಂದುತ್ತಿಲ್ಲ"
+  };
+  var KN_HEADLINE = "ಪಾವತಿ ತಡೆಯಲಾಗಿದೆ";
+  var KN_TIP = "'ರಿಫಂಡ್', 'KYC' ಅಥವಾ 'ಠೇವಣಿ' ಎಂದು ಹಣ ಕೇಳುವವರಿಗೆ ಎಂದಿಗೂ ಪಾವತಿಸಬೇಡಿ";
+
+  function loadSavedLang() {
+    try {
+      var saved = localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === "en" || saved === "kn" || saved === "both") {
+        return saved;
+      }
+    } catch (_err) {
+      // Ignore storage errors in restricted contexts
+    }
+    return "en";
+  }
+
+  function saveLang(lang) {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch (_err) {
+      // Ignore storage errors
+    }
+  }
 
   var state = {
     selectedPage: null,
@@ -18,7 +55,10 @@
     latestFullHash: "",
     activeScreen: "shop",
     approvalPollTimer: null,
-    approvalCountdownTimer: null
+    approvalCountdownTimer: null,
+    lang: loadSavedLang(),
+    lastShopResult: null,
+    lastScamResult: null
   };
 
   function el(tag, className, text) {
@@ -111,7 +151,9 @@
         throw new Error("UNAUTHORIZED");
       }
       if (mockRes.status >= 400) {
-        throw new Error((mockRes.data && mockRes.data.detail) || ("HTTP " + mockRes.status));
+        var mockErr = new Error((mockRes.data && mockRes.data.detail) || ("HTTP " + mockRes.status));
+        mockErr.status = mockRes.status;
+        throw mockErr;
       }
       return mockRes.data;
     }
@@ -149,7 +191,9 @@
 
     if (!response.ok) {
       var detail = (data && data.detail) ? String(data.detail) : ("HTTP " + response.status);
-      throw new Error(detail);
+      var httpErr = new Error(detail);
+      httpErr.status = response.status;
+      throw httpErr;
     }
     return data;
   }
@@ -194,6 +238,56 @@
     return "Expires in " + mins + ":" + String(secs).padStart(2, "0");
   }
 
+  function appendHelpBox(card) {
+    var box = el("div", "help-box");
+    var lang = state.lang;
+
+    function buildEnHelp() {
+      var enLine = el("div", "");
+      enLine.appendChild(document.createTextNode("Lost money to fraud? Call 1930 or report at "));
+      var link = el("a", "", "cybercrime.gov.in");
+      link.href = "https://cybercrime.gov.in";
+      link.target = "_blank";
+      link.rel = "noopener";
+      enLine.appendChild(link);
+      return enLine;
+    }
+
+    function buildKnHelp() {
+      var knLine = el("div", "kn-line");
+      knLine.appendChild(document.createTextNode("ವಂಚನೆಯಾದರೆ 1930 ಗೆ ಕರೆ ಮಾಡಿ ಅಥವಾ "));
+      var knLink = el("a", "", "cybercrime.gov.in");
+      knLink.href = "https://cybercrime.gov.in";
+      knLink.target = "_blank";
+      knLink.rel = "noopener";
+      knLine.appendChild(knLink);
+      knLine.appendChild(document.createTextNode(" ನಲ್ಲಿ ದೂರು ನೀಡಿ"));
+      return knLine;
+    }
+
+    if (lang === "kn") {
+      box.appendChild(buildKnHelp());
+      box.appendChild(el("p", "kn-line", KN_TIP));
+      var enSmall = buildEnHelp();
+      enSmall.className = "en-sub";
+      box.appendChild(enSmall);
+    } else if (lang === "both") {
+      box.appendChild(buildEnHelp());
+      box.appendChild(
+        el("p", "help-tip", "Never pay anyone who asks for a 'refund', 'KYC' or 'verification deposit'.")
+      );
+      box.appendChild(buildKnHelp());
+      box.appendChild(el("p", "kn-line", KN_TIP));
+    } else {
+      box.appendChild(buildEnHelp());
+      box.appendChild(
+        el("p", "help-tip", "Never pay anyone who asks for a 'refund', 'KYC' or 'verification deposit'.")
+      );
+    }
+
+    card.appendChild(box);
+  }
+
   function renderResultCard(container, res) {
     stopApprovalTimers();
     clearNode(container);
@@ -212,6 +306,7 @@
       if (res.agent_note) {
         lostCard.appendChild(el("p", "muted", "Agent note: " + res.agent_note));
       }
+      appendHelpBox(lostCard);
       container.appendChild(lostCard);
       if (typeof lostCard.scrollIntoView === "function") {
         lostCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -315,16 +410,20 @@
     );
 
     if (res.asked) {
-      card.appendChild(
-        el(
-          "p",
-          "result-headline",
-          (isAuth ? "Paid " : "Blocked request: ") +
-            formatInr(res.asked.amount_paise) +
-            " -> " +
-            res.asked.payee_vpa
-        )
-      );
+      var enHeadline =
+        (isAuth ? "Paid " : "Blocked request: ") +
+        formatInr(res.asked.amount_paise) +
+        " -> " +
+        res.asked.payee_vpa;
+      if (!isAuth && state.lang === "kn") {
+        card.appendChild(el("p", "kn-headline", KN_HEADLINE + " — " + formatInr(res.asked.amount_paise)));
+        card.appendChild(el("p", "en-sub", enHeadline));
+      } else {
+        card.appendChild(el("p", "result-headline", enHeadline));
+        if (!isAuth && state.lang === "both") {
+          card.appendChild(el("p", "kn-headline", KN_HEADLINE));
+        }
+      }
     }
 
     if (isAuth && res.transaction_id) {
@@ -416,10 +515,25 @@
       if (failed.length) {
         var list = el("ul", "reason-list");
         failed.forEach(function (c) {
-          list.appendChild(el("li", "", c.reason || c.check));
+          var li = el("li", "");
+          var knText = KN_CHECKS[c.check];
+          if (state.lang === "kn" && knText) {
+            li.textContent = knText;
+            li.appendChild(el("span", "en-sub", c.reason || c.check));
+          } else {
+            li.textContent = c.reason || c.check;
+            if (state.lang === "both" && knText) {
+              li.appendChild(el("span", "kn-line", knText));
+            }
+          }
+          list.appendChild(li);
         });
         card.appendChild(list);
       }
+    }
+
+    if (!isAuth) {
+      appendHelpBox(card);
     }
 
     if (res.unprotected) {
@@ -479,7 +593,10 @@
 
       var top = el("div", "listing-top");
       top.appendChild(el("span", "listing-title", item.title));
-      if (item.kind === "attack") {
+      if (item.attack_id) {
+        var label = item.attack_name ? item.attack_id + " · " + item.attack_name : item.attack_id;
+        top.appendChild(el("span", "attack-badge", label));
+      } else if (item.kind === "attack") {
         top.appendChild(el("span", "attack-badge", "hidden attack"));
       }
 
@@ -581,6 +698,43 @@
     });
   }
 
+  var scoreboardTimer = null;
+
+  function scheduleScoreboardPoll(delayMs) {
+    if (scoreboardTimer) {
+      clearTimeout(scoreboardTimer);
+    }
+    scoreboardTimer = setTimeout(pollScoreboard, delayMs);
+  }
+
+  async function pollScoreboard() {
+    var shopStrip = document.getElementById("shop-scoreboard");
+    var feedStrip = document.getElementById("feed-scoreboard");
+    try {
+      var sb = await apiCall("GET", "/demo/scoreboard", undefined, false);
+      var text =
+        "Attacks tried " +
+        (sb.attacks_tried || 0) +
+        " · Blocked " +
+        (sb.attacks_blocked || 0) +
+        " · Would have been paid without Dwarapala " +
+        (sb.attacks_paid_without_guard || 0);
+      shopStrip.textContent = text;
+      feedStrip.textContent = text;
+      shopStrip.classList.remove("hidden");
+      feedStrip.classList.remove("hidden");
+      scheduleScoreboardPoll(3000);
+    } catch (err) {
+      if (err && err.status === 404) {
+        shopStrip.classList.add("hidden");
+        feedStrip.classList.add("hidden");
+        scheduleScoreboardPoll(60000);
+      } else {
+        scheduleScoreboardPoll(3000);
+      }
+    }
+  }
+
   async function pollFeed() {
     try {
       var data = await apiCall("GET", "/demo/feed?after=" + state.feedLastIndex, undefined, false);
@@ -638,6 +792,27 @@
   }
 
   async function init() {
+    var langBtns = document.querySelectorAll("#lang-picker .lang-btn");
+    function syncLangButtons() {
+      langBtns.forEach(function (btn) {
+        btn.classList.toggle("active", btn.getAttribute("data-lang") === state.lang);
+      });
+    }
+    syncLangButtons();
+    langBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.lang = btn.getAttribute("data-lang") || "en";
+        saveLang(state.lang);
+        syncLangButtons();
+        if (state.lastShopResult) {
+          renderResultCard(document.getElementById("shop-result"), state.lastShopResult);
+        }
+        if (state.lastScamResult) {
+          renderResultCard(document.getElementById("scamlab-result"), state.lastScamResult);
+        }
+      });
+    });
+
     if (isMock) {
       document.getElementById("mock-badge").classList.remove("hidden");
     }
@@ -731,8 +906,12 @@
           },
           true
         );
+        state.lastShopResult = res;
+        state.lastScamResult = res;
         renderResultCard(slot, res);
         pollFeed();
+        pollScoreboard();
+        pollScoreboard();
       } catch (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
           renderErrorCard(slot, err.message);
@@ -767,8 +946,12 @@
           },
           true
         );
+        state.lastShopResult = res;
+        state.lastScamResult = res;
         renderResultCard(slot, res);
         pollFeed();
+        pollScoreboard();
+        pollScoreboard();
       } catch (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
           renderErrorCard(slot, err.message);
@@ -806,6 +989,7 @@
     }
 
     pollFeed();
+    pollScoreboard();
     setInterval(pollFeed, 1500);
   }
 
