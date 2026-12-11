@@ -152,7 +152,8 @@ def test_check_phone_cases(monkeypatch: pytest.MonkeyPatch) -> None:
         "/demo/check", json={"kind": "phone", "value": "12345"}, headers=PIN_HEADERS
     )
     assert r_bad.status_code == 200
-    assert any(f["code"] == "PHONE_BAD_FORMAT" for f in r_bad.json()["findings"])
+    assert r_bad.json()["level"] == "amber"
+    assert [f["code"] for f in r_bad.json()["findings"]] == ["PHONE_BAD_FORMAT"]
 
 
 def test_check_requires_pin_and_rejects_control_chars(monkeypatch: pytest.MonkeyPatch) -> None:

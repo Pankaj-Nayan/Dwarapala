@@ -433,6 +433,10 @@ def _check_phone(value: str) -> list[dict[str, str]]:
     return findings
 
 
+# A value that is not even a valid identifier is never "safe": floor it at amber.
+_AMBER_FLOOR_CODES = frozenset({"PHONE_BAD_FORMAT"})
+
+
 def evaluate_check(kind: CheckKind, value: str) -> dict[str, object]:
     """Run offline risk checks on a UPI ID, QR payload, link, or phone number."""
     if kind == "upi_id":
@@ -456,6 +460,8 @@ def evaluate_check(kind: CheckKind, value: str) -> dict[str, object]:
             score += 15
     if has_danger:
         score = max(score, 65)
+    if any(f["code"] in _AMBER_FLOOR_CODES for f in findings):
+        score = max(score, 30)
     score = min(score, 100)
 
     if score >= 65:
