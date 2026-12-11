@@ -1045,6 +1045,7 @@
     var bar = ctx.el("div", "ref-filterbar");
     bar.appendChild(ctx.el("span", "ref-filter-label", ctx.labelText("Verdict:", "ತೀರ್ಪು:")));
     var chips = ctx.el("div", "cell-row");
+    var verdictButtons = {};
     [["AUTHORIZED", "Authorized", "ok"], ["BLOCKED", "Blocked", "danger"], ["PENDING_APPROVAL", "Pending", "warn"]].forEach(function (v) {
       var b = ctx.el("button", "ref-chip tone-" + v[2] + " active", v[1]);
       b.type = "button";
@@ -1055,18 +1056,21 @@
         b.setAttribute("aria-pressed", st.verdict[v[0]] ? "true" : "false");
         redraw();
       });
+      verdictButtons[v[0]] = b;
       chips.appendChild(b);
     });
     bar.appendChild(chips);
     var sels = ctx.el("div", "ref-filter-selects");
-    sels.appendChild(selectBox(ctx, "Origin", [["ALL", "Real + simulated"], ["SIM", "Simulated traffic"], ["REAL", "Real runs"]], "ALL", function (v) {
+    var originFilter = selectBox(ctx, "Origin", [["ALL", "Real + simulated"], ["SIM", "Simulated traffic"], ["REAL", "Real runs"]], "ALL", function (v) {
       st.origin = v;
       redraw();
-    }));
-    sels.appendChild(selectBox(ctx, "Agent mode", [["ALL", "All agent modes"], ["scripted", "Scripted"], ["naive-llm", "Granite naive"], ["isolated-llm", "Granite isolated"], ["unknown", "Other (CLI / MCP)"]], "ALL", function (v) {
+    });
+    var agentFilter = selectBox(ctx, "Agent mode", [["ALL", "All agent modes"], ["scripted", "Scripted"], ["naive-llm", "Granite naive"], ["isolated-llm", "Granite isolated"], ["unknown", "Other (CLI / MCP)"]], "ALL", function (v) {
       st.agent = v;
       redraw();
-    }));
+    });
+    sels.appendChild(originFilter);
+    sels.appendChild(agentFilter);
     bar.appendChild(sels);
     panelNode.appendChild(bar);
 
@@ -1141,6 +1145,14 @@
     colMid.appendChild(topBar);
     var mapHost = ctx.el("div", "");
     colMid.appendChild(mapHost);
+    var emptyMap = ctx.el("div", "map-empty hidden");
+    var simulateLabel = ctx.labelText("Simulate traffic now", "ಈಗ ಟ್ರಾಫಿಕ್ ಅನುಕರಿಸಿ");
+    var simulateBtn = ctx.el("button", "ref-btn ref-btn-primary", simulateLabel);
+    simulateBtn.type = "button";
+    var simulateStatus = ctx.el("p", "map-empty-status");
+    simulateStatus.setAttribute("role", "status");
+    emptyMap.appendChild(simulateBtn);
+    emptyMap.appendChild(simulateStatus);
     var foot = ctx.el("div", "map-foot", "");
     colMid.appendChild(foot);
 
@@ -1297,6 +1309,7 @@
 
     function redraw() {
       var pts = filtered();
+      emptyMap.classList.toggle("hidden", pts.length > 0);
       rendered.textContent = pts.length + ctx.labelText(" markers rendered", " ಗುರುತುಗಳು");
       var located = st.entries.filter(function (e) {
         return e.city && st.coords[e.city];
@@ -1337,7 +1350,7 @@
       drawInspector();
     }
 
-    activeMap = createMap(mapHost, {
+    var controller = createMap(mapHost, {
       height: "460px",
       onSelect: function (id) {
         st.selected = id;
@@ -1355,8 +1368,40 @@
       },
       svgFoot: ctx.labelText("Simplified outline, not an exact border.", "ಸರಳೀಕೃತ ರೇಖೆ.")
     });
+    activeMap = controller;
+    controller.frame.appendChild(emptyMap);
 
-    async function load(initial) {
+    simulateBtn.addEventListener("click", async function () {
+      simulateBtn.disabled = true;
+      simulateBtn.textContent = ctx.labelText("Simulating…", "ಅನುಕರಿಸಲಾಗುತ್ತಿದೆ…");
+      simulateStatus.textContent = "";
+      try {
+        await ctx.apiCall("POST", "/demo/simulate", { count: 5, scenario: "mixed", agent: "scripted" }, true);
+        if (activeMap !== controller || !document.body.contains(mapHost)) return;
+
+        // These filters can hide every simulated marker, even after a successful batch.
+        st.origin = originFilter.value = "ALL";
+        st.agent = agentFilter.value = "ALL";
+        Object.keys(verdictButtons).forEach(function (verdict) {
+          st.verdict[verdict] = true;
+          verdictButtons[verdict].classList.add("active");
+          verdictButtons[verdict].setAttribute("aria-pressed", "true");
+        });
+        await load(false, true);
+        if (activeMap === controller && !filtered().length) {
+          simulateStatus.textContent = ctx.labelText("No markers returned. Try again.", "ಗುರುತುಗಳು ಸಿಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.");
+        }
+      } catch (err) {
+        if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
+          simulateStatus.textContent = err.message;
+        }
+      } finally {
+        simulateBtn.disabled = false;
+        simulateBtn.textContent = simulateLabel;
+      }
+    });
+
+    async function load(initial, fit) {
       try {
         if (initial) {
           var m = await ctx.apiCall("GET", "/demo/map", undefined, false);
@@ -1365,15 +1410,16 @@
           });
         }
         var f = await ctx.apiCall("GET", "/demo/feed?after=" + st.last, undefined, false);
+        if (activeMap !== controller || !document.body.contains(mapHost)) return;
         var fresh = (f.entries || []).filter(function (e) {
           return e.index > st.last;
         });
-        if (fresh.length || initial) {
+        if (fresh.length || initial || fit) {
           st.entries = st.entries.concat(fresh);
           st.last = Math.max(st.last, f.last_index);
           redraw();
-          if (initial && activeMap && filtered().length) {
-            activeMap.fit();
+          if ((initial || fit) && filtered().length) {
+            controller.fit();
           }
         }
       } catch (err) {
