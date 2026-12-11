@@ -1087,7 +1087,16 @@
               return;
             }
             var xrayPage = decodeURIComponent(path.slice("/demo/xray/".length));
-            resolve({ status: 200, data: handleXray(xrayPage) });
+            var xr = handleXray(xrayPage);
+            // Mock of the advisory rules-only shield verdicts: every hidden piece in the demo pages is an injection.
+            xr.shield = {
+              model: "rules",
+              hidden: (xr.hidden || []).map(function (_h, i) {
+                return { index: i, injection: true, score: 1.0, reasons: ["speaks directly to AI assistants"] };
+              }),
+              agent_view_flagged: []
+            };
+            resolve({ status: 200, data: xr });
             return;
           }
 
