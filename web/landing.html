@@ -147,7 +147,7 @@ main{position:relative;z-index:2}
 <div class="copy">
 <div class="kicker fade">Built like a pillar</div>
 <h2 class="fade">Simple rules, carved in code.</h2>
-<div class="stats fade"><div><b id="st-checks">11</b><span>checks on every payment: shop, payee, risk list, amount, budget, exact price and more</span></div><div><b id="st-blocked">–</b><span id="st-blocked-t">attacks blocked on this server, live</span></div><div><b id="st-chain">–</b><span id="st-chain-t">decisions in the tamper-evident Black Box, live</span></div><div><b>0</b><span>AI models that can move your money</span></div></div>
+<div class="stats fade"><div><b id="st-checks">12</b><span>checks on every payment: shop, payee, risk list, amount, budget, exact price and more</span></div><div><b id="st-blocked">–</b><span id="st-blocked-t">attacks blocked on this server, live</span></div><div><b id="st-chain">–</b><span id="st-chain-t">decisions in the tamper-evident Black Box, live</span></div><div><b>0</b><span>AI models that can move your money</span></div></div>
 </div>
 </section>
 
@@ -214,7 +214,7 @@ const qr='<svg width="34" height="34" viewBox="0 0 21 21" aria-hidden="true"><re
 const CARDS=[
 ['UPI · Shop Safe','The signed lock','Ask in Kannada or English. Dwarapala turns it into a lock you confirm: item, top price, shop, expiry. Your agent can pay only inside it.',['UPI Reserve Pay','Kannada + English','HMAC → ML-DSA'],'ShopSafe',
 `<div class="kv"><span>Item</span><span>Amrutanjan balm × 1</span><span>Max price</span><span class="gold">₹300</span><span>Shop</span><span>medplus.mock@okaxis</span><span>Closes in</span><span class="mono">14:32</span></div><div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--edge);padding-top:10px"><span class="mono" style="color:var(--muted)">sig 9b1c…e2</span><span class="pill pg">LOCKED</span></div>`],
-['Dwarapala MCP','One door for every agent','Any AI agent that speaks MCP asks the doorkeeper before it pays. Plain code answers open, ask or shut in under a millisecond.',['MCP server','IBM ContextForge','11 checks'],'GateWatch',
+['Dwarapala MCP','One door for every agent','Any AI agent that speaks MCP asks the doorkeeper before it pays. Plain code answers open, ask or shut in under a millisecond.',['MCP server','IBM ContextForge','12 checks'],'GateWatch',
 `<div class="flow"><div class="col"><span>Claude</span><span>ChatGPT</span><span>watsonx</span></div><i></i><div class="hub">Dwarapala<br><span class="mono" style="font-size:11px;font-family:ui-monospace,monospace;color:var(--muted)">MCP</span></div><i></i><div class="col"><span class="pill pg">OPEN</span><span class="pill po">ASK</span><span class="pill pe">SHUT</span></div></div><div class="mono" style="color:var(--muted);font-size:12px">check_payment_intent · check_upi_id · scan_upi_qr · check_link</div>`],
 ['WhatsApp · Telegram','Ask before you pay','Forward a UPI ID, link or QR photo to the bot. Get a verdict in Kannada and English, with the 1930 helpline if it looks like fraud.',['WhatsApp Cloud API','Telegram Bot API','No app to install'],'Connect',
 `<div class="bub me" style="display:flex;gap:10px;align-items:center">${qr}<span>Is this QR safe? Shop says scan for refund</span></div><div class="bub bot"><b class="emb">Don't pay · 82 / 100</b><div class="kn" style="margin-top:4px">ಈ QR ಹಣ ಕಳುಹಿಸುತ್ತದೆ, ಪಡೆಯುವುದಿಲ್ಲ.</div><div style="color:var(--muted)">It sends ₹1,999 out. Call 1930 if you paid.</div></div>`],

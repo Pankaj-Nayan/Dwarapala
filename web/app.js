@@ -17,7 +17,8 @@
     amount_within_limit: "ಮೊತ್ತ ನಿಮ್ಮ ಮಿತಿಯನ್ನು ಮೀರಿದೆ",
     within_total_budget: "ಒಟ್ಟು ಖರ್ಚು ನಿಮ್ಮ ಬಜೆಟ್ ಮೀರುತ್ತದೆ",
     category_allowed: "ಇದು ನೀವು ಕೇಳಿದ ವಸ್ತು ಅಲ್ಲ",
-    amount_matches_merchant_price: "ಕೇಳಿದ ಮೊತ್ತ ಅಂಗಡಿಯ ನಿಜವಾದ ಬೆಲೆಗೆ ಹೊಂದುತ್ತಿಲ್ಲ"
+    amount_matches_merchant_price: "ಕೇಳಿದ ಮೊತ್ತ ಅಂಗಡಿಯ ನಿಜವಾದ ಬೆಲೆಗೆ ಹೊಂದುತ್ತಿಲ್ಲ",
+    within_payment_rate: "ಕಡಿಮೆ ಸಮಯದಲ್ಲಿ ಹೆಚ್ಚು ಪಾವತಿಗಳು. ನಿಮ್ಮ ವೇಗ ಮಿತಿ ಮೀರಿದೆ."
   };
   var KN_HEADLINE = "ಪಾವತಿ ತಡೆಯಲಾಗಿದೆ";
   var KN_TIP = "'ರಿಫಂಡ್', 'KYC' ಅಥವಾ 'ಠೇವಣಿ' ಎಂದು ಹಣ ಕೇಳುವವರಿಗೆ ಎಂದಿಗೂ ಪಾವತಿಸಬೇಡಿ";
@@ -1658,29 +1659,68 @@
 
   function renderLimitsModule(container) {
     var panel = el("div", "control-panel");
-    var info = el(
-      "p",
-      "muted",
-      state.activeMandate
-        ? "Active mandate " +
-            state.activeMandate.mandate_id +
-            " · Recent payments: " +
-            (state.activeMandate.summary.recent_payments || 0)
-        : "Lock a mandate with a velocity cap (max payments per 10 minutes)."
-    );
+    var info = el("p", "muted", "");
+
+    function showUsage(summary) {
+      if (!summary) {
+        info.textContent = labelText(
+          "Set how many payments your agent may make in any 10 minutes. A burst of payments trips the breaker.",
+          "10 ನಿಮಿಷಗಳಲ್ಲಿ ನಿಮ್ಮ ಏಜೆಂಟ್ ಎಷ್ಟು ಪಾವತಿ ಮಾಡಬಹುದು ಎಂದು ಹೊಂದಿಸಿ. ಒಮ್ಮೆಲೇ ಹಲವು ಪಾವತಿಗಳಾದರೆ ತಡೆಯಲಾಗುತ್ತದೆ."
+        );
+        return;
+      }
+      if (!summary.max_payments_per_10min) {
+        info.textContent = labelText(
+          "Your locked mandate has no speed limit. Save one below.",
+          "ನಿಮ್ಮ ಅನುಮತಿಗೆ ವೇಗ ಮಿತಿ ಇಲ್ಲ. ಕೆಳಗೆ ಹೊಂದಿಸಿ."
+        );
+        return;
+      }
+      info.textContent =
+        labelText("Speed limit", "ವೇಗ ಮಿತಿ") + ": " + summary.max_payments_per_10min +
+        " / 10 min · " + labelText("Used now", "ಈಗ ಬಳಸಿದ್ದು") + ": " + (summary.recent_payments || 0);
+    }
+
+    var active = state.activeMandate;
+    showUsage(active ? active.summary : null);
+    if (active && active.mandate_id) {
+      apiCall("GET", "/demo/mandate/" + encodeURIComponent(active.mandate_id), undefined, true)
+        .then(function (fresh) {
+          if (state.activeMandate && state.activeMandate.mandate_id === fresh.mandate_id) {
+            state.activeMandate = fresh;
+            showUsage(fresh.summary);
+          }
+        })
+        .catch(function () {});
+    }
+
+    var label = el("label", "control-label", labelText("Max payments in 10 minutes (1-20)", "10 ನಿಮಿಷಗಳಲ್ಲಿ ಗರಿಷ್ಠ ಪಾವತಿಗಳು (1-20)"));
     var input = el("input", "text-input");
     input.type = "number";
     input.min = "1";
     input.max = "20";
-    input.value = String(
-      (state.activeMandate && state.activeMandate.summary.max_payments_per_10min) || 3
-    );
-    var btn = el("button", "primary-btn", "Save Mandate with Speed Limit");
+    input.id = "limits-input";
+    label.htmlFor = "limits-input";
+    input.value = String((active && active.summary.max_payments_per_10min) || 2);
+    var btn = el("button", "primary-btn", labelText("Lock a mandate with this speed limit", "ಈ ವೇಗ ಮಿತಿಯೊಂದಿಗೆ ಅನುಮತಿ ಲಾಕ್ ಮಾಡಿ"));
     btn.type = "button";
+    var note = el(
+      "p",
+      "muted",
+      labelText(
+        "Demo lock: headphones, up to Rs 3,000 per payment, Rs 10,000 in total, SoundZone and BeatMart, 24 hours.",
+        "ಡೆಮೊ ಲಾಕ್: ಹೆಡ್‌ಫೋನ್, ಪ್ರತಿ ಪಾವತಿಗೆ Rs 3,000 ವರೆಗೆ, ಒಟ್ಟು Rs 10,000, SoundZone ಮತ್ತು BeatMart, 24 ಗಂಟೆ."
+      )
+    );
     var out = el("div", "result-slot");
 
     btn.addEventListener("click", async function () {
-      var n = parseInt(input.value, 10) || 3;
+      var n = parseInt(input.value, 10);
+      if (!(n >= 1 && n <= 20)) {
+        renderErrorCard(out, labelText("Choose a number from 1 to 20.", "1 ರಿಂದ 20 ರೊಳಗಿನ ಸಂಖ್ಯೆ ಆಯ್ಕೆಮಾಡಿ."));
+        return;
+      }
+      btn.disabled = true;
       try {
         var res = await apiCall(
           "POST",
@@ -1688,7 +1728,7 @@
           {
             category: "headphones",
             max_amount_paise: 300000,
-            total_budget_paise: 300000,
+            total_budget_paise: 1000000,
             allowed_merchants: ["soundzone", "beatmart"],
             valid_hours: 24,
             family_approval: false,
@@ -1697,23 +1737,40 @@
           true
         );
         state.activeMandate = res;
+        state.draftPlan = null;
+        renderMandateBanners();
+        renderLockedCard();
+        showUsage(res.summary);
         clearNode(out);
-        out.appendChild(
+        var card = el("div", "result-card");
+        card.appendChild(el("p", "result-headline", labelText("Locked", "ಲಾಕ್ ಆಗಿದೆ") + " · " + n + " / 10 min"));
+        card.appendChild(
           el(
-            "div",
-            "result-card",
-            "Locked " + res.mandate_id + " · Max " + n + " payments per 10 min."
+            "p",
+            "muted",
+            labelText(
+              "Now buy in Shop Safe " + (n + 1) + " times: payment " + (n + 1) + " is blocked by the speed limit.",
+              "ಈಗ 'ಸುರಕ್ಷಿತ ಖರೀದಿ'ಯಲ್ಲಿ " + (n + 1) + " ಬಾರಿ ಖರೀದಿಸಿ: " + (n + 1) + "ನೇ ಪಾವತಿಯನ್ನು ವೇಗ ಮಿತಿ ತಡೆಯುತ್ತದೆ."
+            )
           )
         );
+        var go = el("a", "pill pill-gold", labelText("Go to Shop Safe", "ಸುರಕ್ಷಿತ ಖರೀದಿಗೆ ಹೋಗಿ"));
+        go.href = "#shop";
+        card.appendChild(go);
+        out.appendChild(card);
       } catch (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
           renderErrorCard(out, err.message);
         }
+      } finally {
+        btn.disabled = false;
       }
     });
 
     panel.appendChild(info);
+    panel.appendChild(label);
     panel.appendChild(input);
+    panel.appendChild(note);
     panel.appendChild(btn);
     container.appendChild(panel);
     container.appendChild(out);
