@@ -51,15 +51,15 @@ Build the **security guarantee first**, then the AI. If time runs out, a working
 - **Exit:** a scripted HTTP request reproducing the ₹8,000 attack is blocked. A valid ₹2,500 request to the authorized merchant is authorized and simulated in the sandbox.
 
 ### ✅ Checkpoint 1 Deliverables: Day 1, 5:00 PM
-| # | Deliverable |
-|---|---|
-| C1.1 | Deterministic policy engine with full unit tests |
-| C1.2 | Mandate store and merchant validation |
-| C1.3 | FastAPI gateway endpoint with audit explanations |
-| C1.4 | Mock payment sandbox enforcing gateway tokens |
-| C1.5 | Demo scenario data, including the malicious listing |
-| C1.6 | Scripted demonstration: ₹8,000 request **blocked** with explanation; in-mandate request **authorized** |
-| C1.7 | Documentation updated to match what was built |
+| # | Deliverable | Status |
+|---|---|---|
+| C1.1 | Deterministic policy engine with full unit tests | ✅ Done |
+| C1.2 | Mandate store and merchant validation | ✅ Done |
+| C1.3 | FastAPI gateway endpoint with audit explanations | ✅ Done |
+| C1.4 | Mock payment sandbox enforcing gateway tokens | ✅ Done |
+| C1.5 | Demo scenario data, including the malicious listing | ✅ Done |
+| C1.6 | Scripted demonstration: ₹8,000 request **blocked** with explanation; in-mandate request **authorized** | ✅ Done |
+| C1.7 | Documentation updated to match what was built | ✅ Done |
 
 ---
 
