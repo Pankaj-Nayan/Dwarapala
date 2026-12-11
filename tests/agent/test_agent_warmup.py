@@ -81,7 +81,7 @@ def test_run_demo_warms_up_once_before_pages(
             decision=Decision(
                 request_id=req.request_id,
                 mandate_id=req.mandate_id,
-                verdict=Verdict.AUTHORIZED,
+                verdict=Verdict.BLOCKED,
                 checks=(CheckResult(check="mandate_found", passed=True, reason="ok"),),
                 decided_at=datetime.now(timezone.utc),
             ),

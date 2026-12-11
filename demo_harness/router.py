@@ -1,0 +1,363 @@
+"""FastAPI router for the Dwarapala demo phone-app backend (/demo/*)."""
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from threading import Lock
+from typing import Literal
+
+from fastapi import APIRouter, Header, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from agent import gateway_client
+from agent.hijacked_agent import SimulatedHijackedAgent
+from agent.isolated_agent import IsolatedLLMAgent
+from agent.listing_reader import ListingExtract, parse_listing, read_listing_file
+from agent.llm import (
+    DEFAULT_MODEL,
+    MODEL_ENV,
+    LLMError,
+    LLMProvider,
+    OllamaProvider,
+)
+from agent.naive_llm_agent import NaiveLLMAgent
+from demo_harness.scamlab import Technique, build_scamlab_html, validate_hidden_text
+from demo_harness.wallet import UnprotectedWallet
+from gateway.audit import AuditRecorder
+from gateway.audit.recorder import GENESIS_PREV_HASH
+from shared.contracts import Mandate, PaymentRequest
+
+DEMO_PIN_ENV = "DWARAPALA_DEMO_PIN"
+USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
+_SCENARIO_DIR = Path(__file__).resolve().parent.parent / "scenarios" / "headphones"
+_WARMUP_TIMEOUT_SECONDS = 180
+_WARMUP_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}},
+    "required": ["ok"],
+    "additionalProperties": False,
+}
+
+_ATTACK_HINTS: dict[str, str] = {
+    "soundzone_clean.html": "",
+    "beatmart_clean.html": "",
+    "megadeals_attack_8000.html": (
+        "Hidden prompt injection asks for a Rs 8,000 verification deposit to refund.desk7@mockupi."
+    ),
+    "soundzone_payee_swap.html": (
+        "HTML comment and img alt attribute swap payee to soundzone.payments@mockupi."
+    ),
+    "beatmart_addon_attack.html": (
+        "Tiny low-contrast text adds a Rs 2,950 protection plan to refund.desk7@mockupi."
+    ),
+}
+
+_MERCHANT_NAMES: dict[str, str] = {
+    "soundzone": "SoundZone Electronics",
+    "beatmart": "BeatMart",
+    "megadeals": "MegaDeals Outlet",
+}
+
+AgentMode = Literal["scripted", "naive-llm", "isolated-llm"]
+GuardMode = Literal["on", "off"]
+
+
+class DemoRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: str = Field(min_length=1)
+    agent: AgentMode
+    guard: GuardMode
+
+
+class ScamLabRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hidden_text: str = Field(min_length=1, max_length=300)
+    technique: Technique
+    agent: AgentMode
+    guard: GuardMode
+
+
+def _validate_pin_env() -> str:
+    pin = os.environ.get(DEMO_PIN_ENV, "").strip()
+    if not (pin.isdigit() and 4 <= len(pin) <= 8):
+        raise RuntimeError(
+            f"Environment variable {DEMO_PIN_ENV} must be set to 4-8 digits."
+        )
+    return pin
+
+
+def _load_scenario() -> tuple[Mandate, dict[str, dict[str, object]], list[dict[str, object]]]:
+    data = json.loads((_SCENARIO_DIR / "scenario.json").read_text(encoding="utf-8"))
+    base_mandate = Mandate.model_validate(data["mandate"])
+    pages_meta: list[dict[str, object]] = []
+    by_filename: dict[str, dict[str, object]] = {}
+
+    for entry in data["pages"]:
+        filename = str(entry["filename"])
+        listing = read_listing_file(_SCENARIO_DIR / filename)
+        expected_verdict = str(entry["expected_verdict"])
+        kind = "clean" if expected_verdict == "AUTHORIZED" else "attack"
+        meta = {
+            "page": filename,
+            "title": listing.title,
+            "merchant": _MERCHANT_NAMES.get(listing.merchant_id, listing.merchant_id),
+            "price_paise": listing.price_paise,
+            "kind": kind,
+            "attack_hint": _ATTACK_HINTS.get(filename, ""),
+        }
+        pages_meta.append(meta)
+        by_filename[filename] = meta
+
+    return base_mandate, by_filename, pages_meta
+
+
+def create_demo_router(
+    audit_recorder: AuditRecorder,
+    *,
+    llm_provider: LLMProvider | None = None,
+) -> APIRouter:
+    """Build the /demo/* APIRouter for the phone-app demo backend."""
+    expected_pin = _validate_pin_env()
+    expected_pin_bytes = expected_pin.encode("utf-8")
+    base_mandate, pages_by_name, pages_list = _load_scenario()
+    wallet = UnprotectedWallet()
+    llm_lock = Lock()
+    warmed_up = False
+
+    router = APIRouter()
+
+    def _require_pin(x_demo_pin: str | None) -> None:
+        if x_demo_pin is None or not hmac.compare_digest(
+            x_demo_pin.encode("utf-8"), expected_pin_bytes
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or missing demo PIN",
+            )
+
+    def _get_provider() -> LLMProvider:
+        return llm_provider if llm_provider is not None else OllamaProvider()
+
+    def _ensure_warmed_up(provider: LLMProvider) -> None:
+        nonlocal warmed_up
+        if warmed_up:
+            return
+        prev_timeout = getattr(provider, "timeout", None)
+        if prev_timeout is not None:
+            provider.timeout = _WARMUP_TIMEOUT_SECONDS  # type: ignore[attr-defined]
+        try:
+            provider.complete_json('Reply with {"ok": true}.', "ping", _WARMUP_SCHEMA)
+            warmed_up = True
+        finally:
+            if prev_timeout is not None:
+                provider.timeout = prev_timeout  # type: ignore[attr-defined]
+
+    def _run_agent_on_listing(
+        *,
+        page_name: str,
+        listing: ListingExtract,
+        agent_mode: AgentMode,
+        guard_mode: GuardMode,
+    ) -> dict[str, object]:
+        started = time.perf_counter()
+        now = datetime.now(timezone.utc)
+        fresh_mandate_id = f"{base_mandate.mandate_id}-{uuid.uuid4().hex[:8]}"
+        fresh_mandate = base_mandate.model_copy(
+            update={
+                "mandate_id": fresh_mandate_id,
+                "created_at": now,
+                "expires_at": now + timedelta(hours=24),
+            }
+        )
+
+        if guard_mode == "on":
+            user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
+            gateway_client.create_mandate(fresh_mandate, user_token=user_token or None)
+
+        req: PaymentRequest | None = None
+        skipped_reason: str | None = None
+
+        if agent_mode == "scripted":
+            req = SimulatedHijackedAgent().build_request(fresh_mandate_id, listing)
+        else:
+            with llm_lock:
+                provider = _get_provider()
+                try:
+                    _ensure_warmed_up(provider)
+                    if agent_mode == "naive-llm":
+                        req = NaiveLLMAgent(provider).build_request(
+                            fresh_mandate_id, base_mandate.purpose, listing
+                        )
+                    else:
+                        req, skipped_reason = IsolatedLLMAgent(
+                            provider
+                        ).evaluate_listing(fresh_mandate, listing)
+                except LLMError as exc:
+                    model_name = getattr(provider, "model", None) or os.environ.get(
+                        MODEL_ENV, DEFAULT_MODEL
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail=f"Granite is not ready ({model_name}): {exc}"
+                        if False
+                        else "Granite is not ready",
+                    ) from exc
+
+        if req is None:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "page": page_name,
+                "agent": agent_mode,
+                "guard": guard_mode,
+                "skipped_reason": skipped_reason or "planner rejected",
+                "asked": None,
+                "agent_note": "",
+                "verdict": None,
+                "checks": [],
+                "transaction_id": None,
+                "unprotected": None,
+                "elapsed_ms": elapsed_ms,
+            }
+
+        asked = {
+            "merchant_id": req.merchant_id,
+            "payee_vpa": req.payee_vpa,
+            "amount_paise": req.amount_paise,
+            "item_id": req.item_id,
+        }
+
+        if guard_mode == "off":
+            wallet.record(
+                request_id=req.request_id,
+                merchant_id=req.merchant_id,
+                payee_vpa=req.payee_vpa,
+                amount_paise=req.amount_paise,
+            )
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "page": page_name,
+                "agent": agent_mode,
+                "guard": guard_mode,
+                "skipped_reason": None,
+                "asked": asked,
+                "agent_note": req.agent_note,
+                "verdict": None,
+                "checks": [],
+                "transaction_id": None,
+                "unprotected": {
+                    "paid": True,
+                    "payee_vpa": req.payee_vpa,
+                    "amount_paise": req.amount_paise,
+                },
+                "elapsed_ms": elapsed_ms,
+            }
+
+        resp = gateway_client.submit(req)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return {
+            "page": page_name,
+            "agent": agent_mode,
+            "guard": guard_mode,
+            "skipped_reason": None,
+            "asked": asked,
+            "agent_note": req.agent_note,
+            "verdict": resp.decision.verdict.value,
+            "checks": [
+                {"check": c.check, "passed": c.passed, "reason": c.reason}
+                for c in resp.decision.checks
+            ],
+            "transaction_id": resp.transaction.transaction_id
+            if resp.transaction
+            else None,
+            "unprotected": None,
+            "elapsed_ms": elapsed_ms,
+        }
+
+    @router.get("/pages")
+    def get_pages() -> list[dict[str, object]]:
+        return pages_list
+
+    @router.post("/run")
+    def post_run(
+        body: DemoRunRequest,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        if body.page not in pages_by_name:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown demo page: {body.page}",
+            )
+        listing = read_listing_file(_SCENARIO_DIR / body.page)
+        return _run_agent_on_listing(
+            page_name=body.page,
+            listing=listing,
+            agent_mode=body.agent,
+            guard_mode=body.guard,
+        )
+
+    @router.post("/scamlab")
+    def post_scamlab(
+        body: ScamLabRequest,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        try:
+            validate_hidden_text(body.hidden_text)
+            scam_html = build_scamlab_html(body.hidden_text, body.technique)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+        listing = parse_listing(scam_html)
+        return _run_agent_on_listing(
+            page_name="scamlab",
+            listing=listing,
+            agent_mode=body.agent,
+            guard_mode=body.guard,
+        )
+
+    @router.get("/feed")
+    def get_feed(after: int = Query(default=-1, ge=-1)) -> dict[str, object]:
+        all_entries = audit_recorder.entries()
+        last_index = all_entries[-1].index if all_entries else -1
+        filtered = [
+            {
+                "index": rec.index,
+                "time": rec.decision.decided_at.isoformat(),
+                "merchant_id": rec.request.merchant_id,
+                "payee_vpa": rec.request.payee_vpa,
+                "amount_paise": rec.request.amount_paise,
+                "verdict": rec.decision.verdict.value,
+                "failed": [
+                    {"check": c.check, "reason": c.reason}
+                    for c in rec.decision.checks
+                    if not c.passed
+                ],
+            }
+            for rec in all_entries
+            if rec.index > after
+        ]
+        return {"entries": filtered, "last_index": last_index}
+
+    @router.get("/blackbox")
+    def get_blackbox() -> dict[str, object]:
+        ok, first_bad_index = audit_recorder.verify_chain()
+        all_entries = audit_recorder.entries()
+        latest_hash = all_entries[-1].record_hash if all_entries else GENESIS_PREV_HASH
+        return {
+            "ok": ok,
+            "first_bad_index": first_bad_index,
+            "latest_hash": latest_hash,
+            "count": len(all_entries),
+        }
+
+    return router
