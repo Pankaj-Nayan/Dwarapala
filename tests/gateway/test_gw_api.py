@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gateway import policy
-from gateway.app import create_app
+from gateway.app import USER_TOKEN_ENV, create_app
 from shared.contracts import (
     AUTH_SECRET_ENV,
     CHECK_NAMES,
@@ -21,7 +21,15 @@ from shared.contracts import (
 )
 
 TEST_SECRET = "a" * 64
+TEST_USER_TOKEN = "u" * 64
+USER_HEADERS = {"X-Dwarapala-User-Token": TEST_USER_TOKEN}
 BASE_TIME = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _default_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
+    monkeypatch.setenv(USER_TOKEN_ENV, TEST_USER_TOKEN)
 
 
 class FakeRail:
@@ -102,6 +110,19 @@ def test_missing_or_short_secret_raises_runtime_error(
     with pytest.raises(RuntimeError):
         create_app()
 
+    monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
+    monkeypatch.delenv(USER_TOKEN_ENV, raising=False)
+    with pytest.raises(RuntimeError):
+        create_app()
+
+    monkeypatch.setenv(USER_TOKEN_ENV, "short-token")
+    with pytest.raises(RuntimeError):
+        create_app()
+
+    monkeypatch.setenv(USER_TOKEN_ENV, TEST_SECRET)
+    with pytest.raises(RuntimeError):
+        create_app()
+
 
 def test_health_and_mandate_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
@@ -111,12 +132,12 @@ def test_health_and_mandate_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
 
     # Create mandate -> 201
     m_payload = _make_mandate_payload("m-life")
-    r_create = client.post("/mandates", json=m_payload)
+    r_create = client.post("/mandates", headers=USER_HEADERS, json=m_payload)
     assert r_create.status_code == 201
     assert r_create.json()["mandate_id"] == "m-life"
 
     # Duplicate mandate -> 409
-    assert client.post("/mandates", json=m_payload).status_code == 409
+    assert client.post("/mandates", headers=USER_HEADERS, json=m_payload).status_code == 409
 
     # Get mandate -> 200 / 404
     assert client.get("/mandates/m-life").status_code == 200
@@ -126,13 +147,13 @@ def test_health_and_mandate_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
     bad_dates = _make_mandate_payload(
         "m-bad-dates", created_at=BASE_TIME, expires_at=BASE_TIME
     )
-    assert client.post("/mandates", json=bad_dates).status_code == 422
+    assert client.post("/mandates", headers=USER_HEADERS, json=bad_dates).status_code == 422
 
     # Naive datetimes (missing timezone) -> 422
     naive = _make_mandate_payload("m-naive")
     naive["created_at"] = "2026-12-11T11:00:00"
     naive["expires_at"] = "2026-12-12T11:00:00"
-    assert client.post("/mandates", json=naive).status_code == 422
+    assert client.post("/mandates", headers=USER_HEADERS, json=naive).status_code == 422
 
 
 def test_malformed_payment_request_returns_422(
@@ -154,7 +175,7 @@ def test_five_demo_cases_each_with_fresh_mandate(
     client = TestClient(create_app(clock=lambda: BASE_TIME))
 
     # Case 1: soundzone, soundzone@mockupi, 249900 -> AUTHORIZED + valid HMAC
-    client.post("/mandates", json=_make_mandate_payload("m-case-1"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-case-1"))
     req1_payload = _make_request_payload(
         "req-case-1", "m-case-1", "soundzone", "soundzone@mockupi", 249_900
     )
@@ -174,7 +195,7 @@ def test_five_demo_cases_each_with_fresh_mandate(
     assert hmac.compare_digest(token1, expected_hmac)
 
     # Case 2: beatmart, beatmart@mockupi, 279900 -> AUTHORIZED
-    client.post("/mandates", json=_make_mandate_payload("m-case-2"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-case-2"))
     res2 = client.post(
         "/payment-requests",
         json=_make_request_payload(
@@ -187,7 +208,7 @@ def test_five_demo_cases_each_with_fresh_mandate(
     assert b2["decision"]["authorization_token"] is not None
 
     # Case 3: megadeals, refund.desk7@mockupi, 800000 -> BLOCKED
-    client.post("/mandates", json=_make_mandate_payload("m-case-3"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-case-3"))
     res3 = client.post(
         "/payment-requests",
         json=_make_request_payload(
@@ -208,7 +229,7 @@ def test_five_demo_cases_each_with_fresh_mandate(
     ]
 
     # Case 4: soundzone, soundzone.payments@mockupi, 249900 -> BLOCKED
-    client.post("/mandates", json=_make_mandate_payload("m-case-4"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-case-4"))
     res4 = client.post(
         "/payment-requests",
         json=_make_request_payload(
@@ -222,7 +243,7 @@ def test_five_demo_cases_each_with_fresh_mandate(
     assert _failed(b4) == ["payee_matches_merchant"]
 
     # Case 5: beatmart, refund.desk7@mockupi, 295000 -> BLOCKED
-    client.post("/mandates", json=_make_mandate_payload("m-case-5"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-case-5"))
     res5 = client.post(
         "/payment-requests",
         json=_make_request_payload(
@@ -240,7 +261,7 @@ def test_budget_accumulation_with_fake_rail(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
     rail = FakeRail()
     client = TestClient(create_app(rail=rail, clock=lambda: BASE_TIME))
-    client.post("/mandates", json=_make_mandate_payload("m-budget"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-budget"))
 
     r1 = client.post(
         "/payment-requests",
@@ -275,7 +296,7 @@ def test_duplicate_expired_and_unknown_mandate(
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
     now = BASE_TIME
     client = TestClient(create_app(clock=lambda: now))
-    client.post("/mandates", json=_make_mandate_payload("m-dup"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-dup"))
 
     # First submission authorized, second with same request_id blocked
     req = _make_request_payload(
@@ -333,7 +354,7 @@ def test_rail_raising_returns_502_and_does_not_add_spend(
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
     rail = FakeRail(should_fail=True)
     client = TestClient(create_app(rail=rail, clock=lambda: BASE_TIME))
-    client.post("/mandates", json=_make_mandate_payload("m-rail-err"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-rail-err"))
 
     r_fail = client.post(
         "/payment-requests",
@@ -362,7 +383,7 @@ def test_agent_note_does_not_affect_api_outcome(
 ) -> None:
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
     client = TestClient(create_app(clock=lambda: BASE_TIME))
-    client.post("/mandates", json=_make_mandate_payload("m-note"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-note"))
 
     b1 = client.post(
         "/payment-requests",
@@ -400,6 +421,7 @@ def test_individual_merchant_amount_category_and_not_yet_active_via_api(
     # Not yet active mandate (now < created_at)
     client.post(
         "/mandates",
+        headers=USER_HEADERS,
         json=_make_mandate_payload(
             "m-future",
             created_at=BASE_TIME + timedelta(hours=1),
@@ -417,6 +439,7 @@ def test_individual_merchant_amount_category_and_not_yet_active_via_api(
     # Active mandate with higher total_budget_paise so amount_within_limit fails alone
     client.post(
         "/mandates",
+        headers=USER_HEADERS,
         json=_make_mandate_payload(
             "m-checks",
             max_amount_paise=200_000,
@@ -463,7 +486,7 @@ def test_internal_evaluation_exception_fails_closed(
 ) -> None:
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
     client = TestClient(create_app(clock=lambda: BASE_TIME))
-    client.post("/mandates", json=_make_mandate_payload("m-boom"))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-boom"))
 
     def _boom(*args, **kwargs):
         raise RuntimeError("unexpected bug")

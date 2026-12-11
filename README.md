@@ -142,13 +142,13 @@ Setup steps will be added once these items are decided and implemented (see [doc
 Terminal 1 (start the gateway + sandbox composition root):
 
 ```powershell
-.venv\Scripts\activate ; $env:DWARAPALA_AUTH_SECRET="<your 64-character secret>" ; uvicorn demo_server:create_demo_app --factory --port 8001
+.venv\Scripts\activate ; $env:DWARAPALA_AUTH_SECRET="<your 64-character secret>" ; $env:DWARAPALA_USER_TOKEN="<your distinct 64-character user token>" ; uvicorn demo_server:create_demo_app --factory --port 8001
 ```
 
-Terminal 2 (run the demo against the live gateway):
+Terminal 2 (run the demo against the live gateway; `run_demo` acts as the user when creating mandates):
 
 ```powershell
-.venv\Scripts\activate ; python -m agent.run_demo
+.venv\Scripts\activate ; $env:DWARAPALA_USER_TOKEN="<same 64-character user token>" ; python -m agent.run_demo
 ```
 
 ## 9. Roadmap

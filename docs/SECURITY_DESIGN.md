@@ -45,6 +45,7 @@ Dwarapala enforces **transaction authorization**. Prompt-injection *detection* m
 | T10 | **Currency / precision tricks** | `3000.009`, `"3,000"`, a different currency, negative amounts | Strict schema, integer paise, INR only, positive amounts |
 | T11 | **Error-path exploitation** | Malformed input causing an exception that falls through to "allow" | Fail closed. Default deny. |
 | T12 | **Token theft / reuse** | Reusing a token for another payee or amount | Token bound to request ID, payee, amount and mandate. Single use. |
+| T13 | **Unauthenticated mandate creation / tampering** | Compromised agent or anonymous caller calls `POST /mandates` to mint a permissive mandate, or edits an existing mandate | `POST /mandates` and `POST /mandates/{id}/revoke` require `X-Dwarapala-User-Token` matching `DWARAPALA_USER_TOKEN` (min 32 chars, distinct from `DWARAPALA_AUTH_SECRET`); `PUT`/`PATCH`/`DELETE` on `/mandates/{id}` return `405`. |
 
 ### 2.4 Out of scope (for the core project)
 - Real payment-network security (no real payments are made)

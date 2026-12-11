@@ -1,6 +1,7 @@
 """FastAPI application factory for the Dwarapala security gateway."""
 from __future__ import annotations
 
+import hmac
 import os
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from gateway.merchant_validation import init_trusted_registry
 from gateway.rail import PaymentRail
 from shared.contracts import AUTH_SECRET_ENV
 
+USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
 _MIN_SECRET_LENGTH = 32
 
 
@@ -33,6 +35,17 @@ def create_app(
             f"{_MIN_SECRET_LENGTH} characters long."
         )
 
+    user_token = os.environ.get(USER_TOKEN_ENV, "")
+    if len(user_token) < _MIN_SECRET_LENGTH:
+        raise RuntimeError(
+            f"Environment variable {USER_TOKEN_ENV} must be set and at least "
+            f"{_MIN_SECRET_LENGTH} characters long."
+        )
+    if hmac.compare_digest(user_token.encode("utf-8"), secret.encode("utf-8")):
+        raise RuntimeError(
+            f"{USER_TOKEN_ENV} must be different from {AUTH_SECRET_ENV}."
+        )
+
     registry = init_trusted_registry()
     store = MandateStore()
     audit = AuditRecorder()
@@ -48,6 +61,7 @@ def create_app(
             store=store,
             audit=audit,
             secret=secret,
+            user_token=user_token,
             clock=effective_clock,
             rail=rail,
         )

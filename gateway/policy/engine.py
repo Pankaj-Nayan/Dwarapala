@@ -50,9 +50,16 @@ def _check_mandate_active(
     spent_paise: int,
     is_duplicate: bool,
     now: datetime,
+    revoked: bool = False,
 ) -> CheckResult:
     if mandate is None:
         return CheckResult(check="mandate_active", passed=False, reason=_NO_MANDATE_REASON)
+    if revoked:
+        return CheckResult(
+            check="mandate_active",
+            passed=False,
+            reason="Mandate was revoked by the user",
+        )
     if not (_has_tz(mandate.created_at) and _has_tz(mandate.expires_at) and _has_tz(now)):
         return CheckResult(
             check="mandate_active",
@@ -310,10 +317,17 @@ def evaluate(
     spent_paise: int,
     is_duplicate: bool,
     now: datetime,
+    revoked: bool = False,
 ) -> Decision:
     """Evaluate all 10 deterministic policy checks and return an unsigned Decision."""
     checks = tuple(
-        _CHECK_EVALUATORS[name](request, mandate, facts, spent_paise, is_duplicate, now)
+        _check_mandate_active(
+            request, mandate, facts, spent_paise, is_duplicate, now, revoked=revoked
+        )
+        if name == "mandate_active"
+        else _CHECK_EVALUATORS[name](
+            request, mandate, facts, spent_paise, is_duplicate, now
+        )
         for name in CHECK_NAMES
     )
     verdict = Verdict.AUTHORIZED if all(c.passed for c in checks) else Verdict.BLOCKED

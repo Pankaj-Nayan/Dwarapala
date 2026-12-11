@@ -45,13 +45,13 @@ Recommendations with reasoning are in [TECH_STACK.md §2](TECH_STACK.md).
 
 | ID | Decision needed | Recommendation | Needed by |
 |---|---|---|---|
-| P1 | LLM provider / model for the agent | Provider-agnostic interface. Scripted agent first, then one real provider. | Phase 4 |
+| P1 | LLM provider / model for the agent | **Adopted (Checkpoint 2):** IBM Granite via Ollama (model set by env `DWARAPALA_AGENT_MODEL`, default `granite4.2:3b`) | Phase 4 |
 | P2 | Agent framework | None (plain SDK) | Phase 4 |
-| P3 | Persistence | In-memory + JSON fixtures for checkpoints | Phase 2 |
+| P3 | Persistence | **Adopted:** In-memory for checkpoints | Phase 2 |
 | P4 | Dependency management tool | uv or pip + requirements.txt | Phase 1 |
 | P5 | Demonstration interface form | CLI demo script + FastAPI `/docs` for checkpoints | Phase 5 |
 | P6 | Code layout / packaging | Single `pyproject.toml`, top-level packages | Phase 1 |
-| P7 | Mandate creation channel | Scenario file loaded by the gateway | Phase 2 |
+| P7 | Mandate creation channel | **Adopted (Checkpoint 2):** Mandates created only by the user through the user token (`DWARAPALA_USER_TOKEN` / `X-Dwarapala-User-Token`) | Phase 2 |
 | P8 | Process topology (gateway and sandbox separate processes?) | Separate processes if time allows | Phase 3 |
 | P9 | Containerization | None for checkpoints | Later |
 | P10 | CI | GitHub Actions + pytest, later | Later |

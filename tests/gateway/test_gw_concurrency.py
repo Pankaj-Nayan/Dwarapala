@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from gateway.app import create_app
+from gateway.app import USER_TOKEN_ENV, create_app
 from shared.contracts import (
     AUTH_SECRET_ENV,
     Decision,
@@ -18,6 +18,7 @@ from shared.contracts import (
 )
 
 TEST_SECRET = "b" * 64
+TEST_USER_TOKEN = "u" * 64
 BASE_TIME = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
 
 
@@ -40,11 +41,13 @@ def test_concurrent_requests_on_same_mandate_do_not_overspend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_SECRET)
+    monkeypatch.setenv(USER_TOKEN_ENV, TEST_USER_TOKEN)
     app = create_app(rail=SlowFakeRail(0.3), clock=lambda: BASE_TIME)
     client = TestClient(app)
 
     create_resp = client.post(
         "/mandates",
+        headers={"X-Dwarapala-User-Token": TEST_USER_TOKEN},
         json={
             "mandate_id": "m-concurrent",
             "purpose": "Wireless headphones",
