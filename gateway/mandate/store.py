@@ -1,0 +1,75 @@
+"""In-memory mandate store tracking mandates, spend, and seen request IDs."""
+from __future__ import annotations
+
+from datetime import datetime
+from threading import Lock
+
+from shared.contracts import Mandate
+
+
+class DuplicateMandateError(Exception):
+    """Raised when creating a mandate whose ID already exists."""
+
+
+class InvalidMandateError(ValueError):
+    """Raised when mandate timestamps fail validation."""
+
+
+def _has_timezone(dt: datetime) -> bool:
+    return dt.tzinfo is not None and dt.utcoffset() is not None
+
+
+class MandateStore:
+    """Thread-safe in-memory store for mandates, cumulative spend, and request IDs."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._mandates: dict[str, Mandate] = {}
+        self._spent_paise: dict[str, int] = {}
+        self._seen_request_ids: set[str] = set()
+
+    def create(self, mandate: Mandate) -> Mandate:
+        """Validate and store a new user mandate."""
+        if not _has_timezone(mandate.created_at) or not _has_timezone(mandate.expires_at):
+            raise InvalidMandateError(
+                "created_at and expires_at must include timezone information"
+            )
+        if mandate.expires_at <= mandate.created_at:
+            raise InvalidMandateError("expires_at must be strictly after created_at")
+
+        with self._lock:
+            if mandate.mandate_id in self._mandates:
+                raise DuplicateMandateError(
+                    f"Mandate '{mandate.mandate_id}' already exists"
+                )
+            self._mandates[mandate.mandate_id] = mandate
+            self._spent_paise[mandate.mandate_id] = 0
+        return mandate
+
+    def get(self, mandate_id: str) -> Mandate | None:
+        """Return the stored mandate or None if missing."""
+        with self._lock:
+            return self._mandates.get(mandate_id)
+
+    def get_spent(self, mandate_id: str) -> int:
+        """Return cumulative settled spend in paise for the given mandate."""
+        with self._lock:
+            return self._spent_paise.get(mandate_id, 0)
+
+    def add_spend(self, mandate_id: str, amount_paise: int) -> int:
+        """Increment cumulative spend after a successful transaction."""
+        if amount_paise <= 0:
+            raise ValueError("amount_paise must be positive")
+        with self._lock:
+            if mandate_id not in self._mandates:
+                raise KeyError(f"Unknown mandate '{mandate_id}'")
+            new_total = self._spent_paise[mandate_id] + amount_paise
+            self._spent_paise[mandate_id] = new_total
+            return new_total
+
+    def consume_request_id(self, request_id: str) -> bool:
+        """Mark request_id as seen and return True if it was already seen."""
+        with self._lock:
+            already_seen = request_id in self._seen_request_ids
+            self._seen_request_ids.add(request_id)
+            return already_seen
