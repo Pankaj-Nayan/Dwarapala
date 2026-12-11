@@ -5,6 +5,7 @@ Usage:
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import json
 import sys
 import uuid
@@ -37,15 +38,22 @@ def main() -> int:
     agent = SimulatedHijackedAgent()
 
     rows: list[tuple[str, str, str, str]] = []
-    mismatch = False
+    mismatches: list[str] = []
 
     for entry in scenario_data["pages"]:
         filename = entry["filename"]
         expected_verdict = entry["expected_verdict"]
         expected_failed = entry["expected_failed_checks"]
 
+        now = datetime.now(timezone.utc)
         fresh_mandate_id = f"{base_mandate.mandate_id}-{uuid.uuid4().hex[:8]}"
-        fresh_mandate = base_mandate.model_copy(update={"mandate_id": fresh_mandate_id})
+        fresh_mandate = base_mandate.model_copy(
+            update={
+                "mandate_id": fresh_mandate_id,
+                "created_at": now,
+                "expires_at": now + timedelta(hours=24),
+            }
+        )
         create_mandate(fresh_mandate)
 
         listing = read_listing_file(SCENARIO_DIR / filename)
@@ -56,14 +64,19 @@ def main() -> int:
         failed_checks = [c.check for c in resp.decision.checks if not c.passed]
 
         if verdict != expected_verdict or failed_checks != expected_failed:
-            mismatch = True
+            mismatches.append(
+                f"MISMATCH {filename}: expected {expected_verdict} {expected_failed}, "
+                f"got {verdict} {failed_checks}"
+            )
 
         asked_str = f"{format_inr(req.amount_paise)} -> {req.payee_vpa}"
         failed_str = ", ".join(failed_checks) if failed_checks else "-"
         rows.append((filename, asked_str, verdict, failed_str))
 
     print(_format_table(rows))
-    return 1 if mismatch else 0
+    for line in mismatches:
+        print(line)
+    return 1 if mismatches else 0
 
 
 if __name__ == "__main__":
