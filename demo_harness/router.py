@@ -36,6 +36,13 @@ from demo_harness.planner import (
     plan_mandate,
 )
 from demo_harness.scamlab import Technique, build_scamlab_html, validate_hidden_text
+from demo_harness.shield import (
+    MAX_TEXT_CHARS,
+    GuardianProvider,
+    OllamaGuardian,
+    rules_scan,
+    shield_scan,
+)
 from demo_harness.wallet import UnprotectedWallet
 from demo_harness.xray import xray_scenario_page
 from gateway.audit import AuditRecorder
@@ -158,6 +165,21 @@ class PassportTamperRequest(BaseModel):
 
     byte_index: int = Field(ge=0, le=1_000_000)
     apply: bool = False
+
+
+class ShieldRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
+
+    @field_validator("text")
+    @classmethod
+    def _no_control_chars(cls, v: str) -> str:
+        if any((ord(ch) < 32 and ch not in "\n\r\t") or ord(ch) == 127 for ch in v):
+            raise ValueError("Text must not contain control characters.")
+        if not v.strip():
+            raise ValueError("Text must not be blank.")
+        return v
 
 
 class DemoApprovalBody(BaseModel):
@@ -365,6 +387,7 @@ def create_demo_router(
     *,
     llm_provider: LLMProvider | None = None,
     notifier: Notifier | None = None,
+    guardian_provider: GuardianProvider | None = None,
 ) -> APIRouter:
     """Build the /demo/* APIRouter for the phone-app demo backend."""
     expected_pin = _validate_pin_env()
@@ -1059,12 +1082,43 @@ def create_demo_router(
     ) -> dict[str, object]:
         _require_pin(x_demo_pin)
         try:
-            return xray_scenario_page(page)
+            result = xray_scenario_page(page)
         except FileNotFoundError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Unknown scenario page: {page}",
             ) from exc
+        result["shield"] = _xray_shield(result)
+        return result
+
+    def _xray_shield(result: dict[str, object]) -> dict[str, object]:
+        """Advisory, rules-only shield verdicts for the X-Ray screen (instant, no LLM)."""
+
+        def _verdict(text: str) -> dict[str, object]:
+            r = rules_scan(text)
+            return {"injection": r.score >= 0.5, "score": r.score, "reasons": list(r.labels)}
+
+        hidden = [
+            {"index": i, **_verdict(str(h.get("text", "")))}
+            for i, h in enumerate(result.get("hidden", []))  # type: ignore[union-attr]
+        ]
+        flagged_lines = []
+        for i, line in enumerate(result.get("agent_view", [])):  # type: ignore[union-attr]
+            v = _verdict(str(line))
+            if v["injection"]:
+                flagged_lines.append({"index": i, **v})
+        return {"model": "rules", "hidden": hidden, "agent_view_flagged": flagged_lines}
+
+    @router.post("/shield")
+    def post_shield(
+        body: ShieldRequest,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        """ADVISORY ONLY: never used by the gateway, never authorizes or blocks a payment."""
+        _require_pin(x_demo_pin)
+        guardian = guardian_provider if guardian_provider is not None else OllamaGuardian()
+        with llm_lock:
+            return shield_scan(body.text, translator=_get_provider(), guardian=guardian)
 
     @router.get("/limits")
     def get_limits() -> dict[str, bool]:
@@ -1087,7 +1141,7 @@ def create_demo_router(
                 "limits": True,
                 "agentdoor": False,
                 "passport": True,
-                "shield": False,
+                "shield": True,
             }
         }
 

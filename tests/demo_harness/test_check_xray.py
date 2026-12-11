@@ -214,7 +214,7 @@ def test_capabilities_connect_and_reset(monkeypatch: pytest.MonkeyPatch) -> None
         "limits": True,
         "agentdoor": False,
         "passport": True,
-        "shield": False,
+        "shield": True,
     }
 
     conn = client.get("/demo/connect")

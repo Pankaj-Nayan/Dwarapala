@@ -1212,3 +1212,15 @@ body {
   word-break: break-all;
   white-space: pre-wrap;
 }
+
+.shield-tag {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted, #b9b2a6);
+}
+
+.shield-tag.flagged {
+  color: #ffb9ac;
+  font-weight: 600;
+}
