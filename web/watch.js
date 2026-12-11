@@ -234,6 +234,39 @@
     return n + " " + (n === 1 ? one : many);
   }
 
+  // rows: [{label, value, sub?, tone?, onClick?}] -> labelled horizontal bars (gold by default)
+  function barList(ctx, rows, emptyText) {
+    var box = ctx.el("div", "bar-list");
+    if (!rows.length) {
+      box.appendChild(ctx.el("p", "ref-empty-inline", emptyText || "No data yet."));
+      return box;
+    }
+    var max = Math.max.apply(null, rows.map(function (r) {
+      return r.value;
+    }).concat([1]));
+    rows.forEach(function (r) {
+      var row = ctx.el(r.onClick ? "button" : "div", "bar-row" + (r.tone ? " tone-" + r.tone : ""));
+      if (r.onClick) {
+        row.type = "button";
+        row.addEventListener("click", r.onClick);
+      }
+      var top = ctx.el("div", "bar-top");
+      top.appendChild(ctx.el("span", "bar-label", r.label));
+      top.appendChild(ctx.el("span", "bar-value mono", String(r.value)));
+      row.appendChild(top);
+      var track = ctx.el("span", "bar-track");
+      var fill = ctx.el("span", "bar-fill");
+      fill.style.width = Math.max(2, Math.round((r.value * 100) / max)) + "%";
+      track.appendChild(fill);
+      row.appendChild(track);
+      if (r.sub) {
+        row.appendChild(ctx.el("span", "cell-sub", r.sub));
+      }
+      box.appendChild(row);
+    });
+    return box;
+  }
+
   // ---------- detail drawer ----------
 
   function closeDrawer() {
@@ -1853,6 +1886,26 @@
     { id: "large", en: "Large payments", kn: "ದೊಡ್ಡ ಪಾವತಿಗಳು", render: renderLarge },
     { id: "map", en: "Map", kn: "ನಕ್ಷೆ", render: renderMap }
   ];
+
+  // Shared reference-layout components for the other v1.1 sections (scamlab.js, qr.js, ...).
+  window.DWARAPALA_UI = {
+    pageHead: pageHead,
+    linkBtn: linkBtn,
+    livePill: livePill,
+    kpiStrip: kpiStrip,
+    panel: panel,
+    selectBox: selectBox,
+    searchBox: searchBox,
+    dataTable: dataTable,
+    stack: stack,
+    statusPill: statusPill,
+    verdictTone: verdictTone,
+    verdictLabel: verdictLabel,
+    timeOnly: timeOnly,
+    plural: plural,
+    barList: barList,
+    openDetail: openDetail
+  };
 
   window.DWARAPALA_WATCH = {
     openDetail: openDetail,

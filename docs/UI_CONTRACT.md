@@ -181,6 +181,8 @@ All read-only, derived from the Black Box plus demo-side tags. Tags (`simulated`
 
 `GET /demo/qr/history?limit=50` requires X-Demo-Pin. Limit accepts 1–500. The response contains entries, count and scam_types counts. Entries contain id, at, payee, amount_paise, level, score, scam_types and fields. The store retains the latest 500 checks. The new #check/history tab displays history and common scam types. All parsed strings render as inert text.
 
+v1.1 step 2 (UI only, no API change): Scam Lab → Traffic Simulator uses `GET /demo/pages` (preset page counts) and `POST /demo/simulate`; Fraud Patterns combines `GET /demo/patterns` with `GET /demo/feed?after=-1` for the per-check "recent decisions" list; Check Before Pay → QR intelligence (`#check/history`) reads `GET /demo/qr/history?limit=500`. Shared reference-layout components are exposed to other sections as `window.DWARAPALA_UI`.
+
 | Endpoint | Auth | Contract |
 |---|---|---|
 | `GET /demo/feed?after=` | none | Unchanged shape; each entry ALSO has `"request_id"`, `"simulated":bool`, `"city":str\|null`, `"source":"shop\|scamlab\|simulator\|agent"`, `"agent":"scripted\|naive-llm\|isolated-llm"\|null` (`agent` is null for requests that did not come through `/demo/*`, e.g. the agent CLI or MCP) |

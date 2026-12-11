@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-12 — warm glass theme + step 2 (Scam Lab, QR)
+
+- Warm glass theme merged (`cc/v11-warm-glass`, AD-18): CSS tokens on shared components, AA contrast audited, phone/no-blur/reduced-transparency fallbacks.
+- Step 2 (`cc/v11-step2`): Traffic simulator, Fraud patterns, QR intelligence rebuilt to the reference layouts. Tests 219 passed, 1 skipped.
+- Next: step 3 (Black Box Cases + Learning, Limits Risk thresholds + Trusted lists) on the same components.
+
 ## 2026-12-12 — step 1 (Watch UI + real map), branch `cc/v11-watch-ui`
 
 - PR #7 (Phases 4–6 WIP) is on main. Re-checked live on an isolated server: every sub-tab loads without errors; the functional work is in place, the UPI Shield reference layouts are not yet applied outside Watch.

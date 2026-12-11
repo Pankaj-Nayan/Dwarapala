@@ -1678,14 +1678,25 @@
           }
           card.appendChild(row);
         });
-        if (res.parsed) {
-          (res.parsed.fields || []).forEach(function (field) {
-            card.appendChild(el("p", "finding-row", field.label + " · " + field.value));
+        // v1.1 QR: decoded payload as a field list + scam-type pills (all inert text).
+        if (res.parsed && (res.parsed.fields || []).length) {
+          var decoded = el("div", "qr-decoded");
+          decoded.appendChild(el("span", "ref-eyebrow", labelText("DECODED QR PAYLOAD", "ಡಿಕೋಡ್ ಮಾಡಿದ QR")));
+          var dl = el("dl", "kv-list");
+          res.parsed.fields.forEach(function (field) {
+            dl.appendChild(el("dt", "", field.label + " (" + field.key + ")"));
+            dl.appendChild(el("dd", "mono small", field.value));
           });
+          decoded.appendChild(dl);
+          card.appendChild(decoded);
         }
-        (res.scam_types || []).forEach(function (type) {
-          card.appendChild(el("p", "finding-row danger", type));
-        });
+        if ((res.scam_types || []).length) {
+          var typeRow = el("div", "cell-row");
+          res.scam_types.forEach(function (type) {
+            typeRow.appendChild(el("span", "status-pill tone-danger", type));
+          });
+          card.appendChild(typeRow);
+        }
         card.appendChild(el("p", "muted", res.disclaimer || "A low score does not guarantee safety"));
         out.appendChild(card);
       } catch (err) {
