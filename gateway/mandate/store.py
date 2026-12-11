@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from threading import Lock
 
+from gateway.passport import PassportRecord
 from shared.contracts import Mandate
 
 
@@ -32,6 +33,8 @@ class MandateStore:
         # mandate_id -> {request_id: time} of executed (or approval-reserved) payments,
         # used by the within_payment_rate circuit breaker.
         self._payment_times: dict[str, dict[str, datetime]] = {}
+        # mandate_id -> ML-DSA-65 Mandate Passport (signature + signed SHA-256)
+        self._passports: dict[str, PassportRecord] = {}
 
     def lock_for(self, mandate_id: str) -> Lock:
         """Return the per-mandate lock, creating it safely under the store lock."""
@@ -42,8 +45,8 @@ class MandateStore:
                 self._mandate_locks[mandate_id] = lock
             return lock
 
-    def create(self, mandate: Mandate) -> Mandate:
-        """Validate and store a new user mandate."""
+    def create(self, mandate: Mandate, passport: PassportRecord | None = None) -> Mandate:
+        """Validate and store a new user mandate with its passport signature."""
         if not _has_timezone(mandate.created_at) or not _has_timezone(mandate.expires_at):
             raise InvalidMandateError(
                 "created_at and expires_at must include timezone information"
@@ -58,7 +61,25 @@ class MandateStore:
                 )
             self._mandates[mandate.mandate_id] = mandate
             self._spent_paise[mandate.mandate_id] = 0
+            if passport is not None:
+                self._passports[mandate.mandate_id] = passport
         return mandate
+
+    def get_passport(self, mandate_id: str) -> PassportRecord | None:
+        """Return the passport stored next to the mandate, if any."""
+        with self._lock:
+            return self._passports.get(mandate_id)
+
+    def simulate_storage_tamper(self, mandate_id: str, tampered: Mandate) -> None:
+        """DEMO ONLY: overwrite a stored mandate in place, as a database attacker would.
+
+        The passport is deliberately left unchanged, so the next payment fails
+        mandate_signature_valid. There is no API route that edits mandates.
+        """
+        with self._lock:
+            if mandate_id not in self._mandates or tampered.mandate_id != mandate_id:
+                raise KeyError(f"Unknown mandate '{mandate_id}'")
+            self._mandates[mandate_id] = tampered
 
     def get(self, mandate_id: str) -> Mandate | None:
         """Return the stored mandate or None if missing."""
