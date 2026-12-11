@@ -1224,3 +1224,41 @@ body {
   color: #ffb9ac;
   font-weight: 600;
 }
+
+/* ---------- v1.1: sub-tabs inside modules ---------- */
+.subtab-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 4px 0 14px;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.subtab-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.subtab-btn.active {
+  border-color: var(--gold);
+  background: rgba(242, 181, 68, 0.16);
+  color: var(--gold-light);
+}
+.subtab-panel > * + * { margin-top: 12px; }
+.section-note { font-size: 13px; margin: 6px 0; }
+.admin-form { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+.admin-form .text-input { flex: 1 1 200px; min-width: 0; }
+.audit-ok { color: var(--success); font-size: 13px; margin: 6px 0; }
+.audit-bad { color: var(--danger); font-size: 13px; margin: 6px 0; }
+.audit-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.audit-row { border-left: 3px solid rgba(242, 181, 68, 0.5); padding: 6px 10px; background: var(--surface-2); border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.audit-row.audit-highlight { border-left-color: var(--danger); background: rgba(229, 72, 46, 0.12); }
+.audit-top { font-weight: 600; }

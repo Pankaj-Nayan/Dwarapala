@@ -108,3 +108,20 @@ Returns `{"mandate_id": "...", "summary": {"item", "limit_paise", "budget_paise"
 | `passport` | `#passport` | `/demo/passport` | `GET /demo/passport` -> `{"supported":true}`; `GET /demo/mandate/{id}/passport` (PIN) -> `{"algorithm":"ML-DSA-65","public_key_b64","signature_b64","mandate_json","verified":bool,"timings_ms":{"sign","verify"}}`; `POST /demo/mandate/{id}/passport/tamper` (PIN) `{"byte_index":int>=0,"apply":bool=false}` -> `{"verified":false,"explanation","applied":bool}`. `apply:true` also changes one byte of the STORED mandate (simulated database attack: the per-payment limit's leading digit) so the next payment is BLOCKED by `mandate_signature_valid`. Only mandates created through `/demo/mandate`; the secret key is never returned. |
 | `shield` | `#shield` | `/demo/shield` | `POST /demo/shield` (PIN) `{"text":"1-1000 chars"}` -> `{"injection":bool,"score":0..1,"model":"rules\|rules+granite-guardian","language":"kn\|en\|mixed","explanation","cleaned_text"}`. ADVISORY ONLY: the gateway never calls it. `model` says what actually ran (Guardian missing or Ollama down -> `"rules"`). Kannada/mixed text is translated to English by Granite 4.2 before Guardian. |
 | `settings` | `#settings` | `/demo/reset` | `POST /demo/reset` (PIN) -> `{"ok":true}` |
+
+---
+
+## 4. v1.1 additions (UPI Shield-inspired sections inside existing modules)
+
+Deep links: `#<module>/<subtab>` opens a module on a sub-tab; `#<module>` opens the default (existing) view; an unknown sub-tab falls back to the default view. The 14 modules, their ids and order are unchanged.
+
+### Admin mode
+Admin routes live under `/admin/*` and require header `X-Dwarapala-Admin-Token` (`DWARAPALA_ADMIN_TOKEN`, compared in constant time). The demo PIN, the user token and the agent never grant admin access. Every write takes `{"reason": "5-500 chars", "actor"?: "1-40 chars, default admin", ...}` (unknown fields rejected) and appends a record to the hash-chained admin audit.
+
+| Endpoint | Auth | Contract |
+|---|---|---|
+| `POST /admin/session` | admin | Checks the token, writes nothing -> `{"admin":true,"audit":{"ok","first_bad_index","count"}}` |
+| `GET /admin/audit?limit=` | admin | `{"entries":[AuditEntry],"verify":{"ok","first_bad_index","count"}}` |
+| `GET /demo/admin-audit?target=&limit=` | PIN | Read-only view for one section (`target` prefix, e.g. `thresholds`, `trusted`, `cases`, `labels`) -> `{"entries":[AuditEntry],"verify",...,"latest_hash"}` |
+
+`AuditEntry` = `{"idx","at","actor","action","target","before","after","reason","highlight":bool,"prev_hash","record_hash"}`; `record_hash = SHA-256(prev_hash + canonical JSON of the other fields)`, genesis `"0"*64`.

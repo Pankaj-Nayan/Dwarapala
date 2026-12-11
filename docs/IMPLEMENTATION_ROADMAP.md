@@ -125,3 +125,10 @@ These are **not** core deliverables. Each must plug in from the outside, and the
 | F7 Mentor's attack A12 | **Skipped / pending**: not yet described. | - |
 | F8 Docs | README rewritten (13 checks, features, run steps with Granite + Guardian pulls, phone tunnel, MCP, URLs, honest limits); ARCHITECTURE (13-check table, as-built diagram); SECURITY_DESIGN (threat-to-control table from `scenario.json`, honest limits); TECH_STACK as built; DEMO_SCRIPT 3-minute script with MCP, Passport tamper, Limits, Shield, backup plan and Q&A. | 159 passed, 1 skipped |
 | F9 Release QA (v1.0) | Favicon added (the only console error). Fresh clone per README: install + 159 passed, 1 skipped. `run_demo` scripted / naive-llm / isolated-llm live with Granite: no unsafe payment authorized in any mode. Headless Edge over the landing page + all 14 modules at 360/390/1440: 0 console errors, no horizontal overflow, every module Live; all 11 attacks BLOCKED and both clean pages AUTHORIZED with exactly the expected checks. Security sweep: no secrets in history (only `rzp_test_` placeholders), PIN on all 11 state-changing `/demo` routes (401), agent mandate create 401 / PATCH 405, X-Ray traversal 404, MCP has no mandate tools ("Unknown tool") and rejects foreign Host (421), no `innerHTML` of API data. Timings: gateway HTTP round trip median 15.5 ms (p95 25 ms); ML-DSA-65 sign ~40-65 ms, full verify ~9-18 ms; Granite planner ~0.7 s warm; Guardian ~0.2 s warm (EN), ~16 s KN with translation. | 159 passed, 1 skipped |
+
+### v1.1: UPI Shield features inside the existing modules
+
+| Phase | Delivered | Tests |
+|---|---|---|
+| V1 Audit | Baseline v1.0 (26e3dcb), 159 passed + 1 skipped. Mapped each extension to files/APIs; no code. | 159 + 1 skipped |
+| V2 Foundation | `admin/` (token validation at startup, `/admin/session`, `/admin/audit`, `/demo/admin-audit`), `AdminStore` (sqlite3, hash-chained admin audit, schema for settings, trusted overlay, QR history, cases, labels); sub-tab component (`web/sections.js` registry, existing view = default tab), `#module/subtab` deep links with fallback and Back-to-landing; Settings → Admin unlock. | 178 + 1 skipped (+19) |

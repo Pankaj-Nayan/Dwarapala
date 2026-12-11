@@ -29,3 +29,7 @@ Thumbs.db
 # Local databases
 *.db
 
+
+# Admin data (v1.1 sqlite, never commit)
+data/
+*.sqlite3
