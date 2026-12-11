@@ -1,6 +1,7 @@
 """FastAPI router for the Dwarapala demo phone-app backend (/demo/*)."""
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import os
@@ -40,10 +41,12 @@ from demo_harness.xray import xray_scenario_page
 from gateway.audit import AuditRecorder
 from gateway.audit.recorder import GENESIS_PREV_HASH
 from gateway.notifier import Notifier
+from gateway.passport import ALGORITHM, MandatePassport, canonical_mandate_bytes
 from integrations.telegram.notifier import TelegramNotifier
 from shared.contracts import (
     PAYMENT_RATE_WINDOW_SECONDS,
     Mandate,
+    format_inr,
     PaymentRequest,
     PaymentResponse,
     Verdict,
@@ -148,6 +151,13 @@ class ConnectTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     channel: Literal["telegram", "whatsapp"]
+
+
+class PassportTamperRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    byte_index: int = Field(ge=0, le=1_000_000)
+    apply: bool = False
 
 
 class DemoApprovalBody(BaseModel):
@@ -786,6 +796,113 @@ def create_demo_router(
             "summary": _build_mandate_summary(session, http_request),
         }
 
+    def _passport_context(
+        mandate_id: str, http_request: Request
+    ) -> tuple[MandatePassport, object, Mandate, object]:
+        with mandates_lock:
+            known = mandate_id in confirmed_mandates
+        if not known:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown mandate '{mandate_id}'",
+            )
+        passport = getattr(http_request.app.state, "passport", None)
+        store = getattr(http_request.app.state, "store", None)
+        if passport is None or store is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Mandate Passport is not available on this server",
+            )
+        stored = store.get(mandate_id)
+        record = store.get_passport(mandate_id)
+        if stored is None or record is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No passport for mandate '{mandate_id}'",
+            )
+        return passport, store, stored, record
+
+    @router.get("/passport")
+    def get_passport_support() -> dict[str, bool]:
+        return {"supported": True}
+
+    @router.get("/mandate/{mandate_id}/passport")
+    def get_mandate_passport(
+        mandate_id: str,
+        http_request: Request,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        passport, _store, stored, record = _passport_context(mandate_id, http_request)
+        data = canonical_mandate_bytes(stored)
+        result = passport.verify_bytes(data, record.signature)  # always a full ML-DSA verify here
+        return {
+            "algorithm": ALGORITHM,
+            "public_key_b64": base64.b64encode(passport.public_key).decode("ascii"),
+            "signature_b64": base64.b64encode(record.signature).decode("ascii"),
+            "mandate_json": data.decode("utf-8"),
+            "verified": result.valid,
+            "timings_ms": {
+                "sign": round(record.sign_ms, 2),
+                "verify": round(result.verify_ms, 2),
+            },
+        }
+
+    @router.post("/mandate/{mandate_id}/passport/tamper")
+    def tamper_mandate_passport(
+        mandate_id: str,
+        body: PassportTamperRequest,
+        http_request: Request,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        passport, store, stored, record = _passport_context(mandate_id, http_request)
+        data = canonical_mandate_bytes(stored)
+
+        # 1. Flip one bit of one byte in a COPY and verify it.
+        idx = body.byte_index % len(data)
+        copy = bytearray(data)
+        before = copy[idx]
+        copy[idx] ^= 0x01
+        copy_result = passport.verify_bytes(bytes(copy), record.signature)
+        explanation = (
+            f"Changed byte {idx} of a copy of your mandate "
+            f"({chr(before)!r} -> {chr(copy[idx])!r}). ML-DSA-65 verification "
+            f"{'passed' if copy_result.valid else 'failed'}: any change to a signed mandate is caught."
+        )
+        response: dict[str, object] = {
+            "verified": copy_result.valid,
+            "explanation": explanation,
+            "applied": False,
+        }
+        if not body.apply:
+            return response
+
+        # 2. apply=true: simulate a database attacker editing the STORED mandate.
+        #    One byte changes: the leading non-9 digit of max_amount_paise becomes 9
+        #    (raising the per-payment limit). The passport is left as it was.
+        old_limit = str(stored.max_amount_paise)
+        pos = next((i for i, ch in enumerate(old_limit) if ch != "9"), 0)
+        new_digit = "9" if old_limit[pos] != "9" else "8"
+        new_limit = int(old_limit[:pos] + new_digit + old_limit[pos + 1 :])
+        tampered = stored.model_copy(update={"max_amount_paise": new_limit})
+        store.simulate_storage_tamper(mandate_id, tampered)
+        applied_result = passport.check(tampered, record)
+        response.update(
+            {
+                "verified": applied_result.valid,
+                "applied": True,
+                "explanation": (
+                    "Simulated database attack: one byte of the STORED mandate changed, "
+                    f"raising the per-payment limit from {format_inr(int(old_limit))} to "
+                    f"{format_inr(new_limit)}. The signature no longer matches, so the next "
+                    "payment on this mandate is BLOCKED by mandate_signature_valid. "
+                    + explanation
+                ),
+            }
+        )
+        return response
+
     @router.post("/mandate/{mandate_id}/revoke")
     def revoke_confirmed_mandate(
         mandate_id: str,
@@ -969,7 +1086,7 @@ def create_demo_router(
                 "settings": True,
                 "limits": True,
                 "agentdoor": False,
-                "passport": False,
+                "passport": True,
                 "shield": False,
             }
         }

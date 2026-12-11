@@ -359,6 +359,30 @@ def _check_within_payment_rate(
     )
 
 
+def _check_mandate_signature_valid(
+    mandate: Mandate | None,
+    signature_valid: bool | None,
+) -> CheckResult:
+    name = "mandate_signature_valid"
+    if mandate is None:
+        return CheckResult(check=name, passed=False, reason=_NO_MANDATE_REASON)
+    if signature_valid is True:
+        return CheckResult(
+            check=name,
+            passed=True,
+            reason="Your mandate matches the ML-DSA-65 signature made when you locked it",
+        )
+    if signature_valid is None:
+        return CheckResult(
+            check=name, passed=False, reason="Mandate signature was not checked"
+        )
+    return CheckResult(
+        check=name,
+        passed=False,
+        reason="Your mandate's signature does not match; it was changed after you signed it",
+    )
+
+
 _Evaluator = Callable[
     [PaymentRequest, Mandate | None, MerchantFacts, int, bool, datetime],
     CheckResult,
@@ -388,12 +412,15 @@ def evaluate(
     now: datetime,
     revoked: bool = False,
     recent_payments: int = 0,
+    signature_valid: bool | None = None,
 ) -> Decision:
     """Evaluate every check in CHECK_NAMES, in order, and return an unsigned Decision.
 
     recent_payments: payments already recorded for this mandate in the last
     10 minutes (computed by the caller from its injected clock, under the
     per-mandate lock).
+    signature_valid: result of the Mandate Passport check done by the caller;
+    None (not checked) fails closed.
     """
 
     def _run(name: str) -> CheckResult:
@@ -403,6 +430,8 @@ def evaluate(
             )
         if name == "within_payment_rate":
             return _check_within_payment_rate(mandate, recent_payments)
+        if name == "mandate_signature_valid":
+            return _check_mandate_signature_valid(mandate, signature_valid)
         return _CHECK_EVALUATORS[name](
             request, mandate, facts, spent_paise, is_duplicate, now
         )

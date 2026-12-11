@@ -6,11 +6,20 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from gateway.merchant_validation import MerchantFacts
-from gateway.policy import evaluate
+from gateway.policy import evaluate as _engine_evaluate
 from shared.contracts import CHECK_NAMES, Mandate, PaymentRequest, Verdict
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
 
+
+
+def evaluate(*args, **kwargs):
+    """Engine call with the Mandate Passport check passing (signature_valid=True).
+
+    The engine itself fails closed when signature_valid is not given.
+    """
+    kwargs.setdefault("signature_valid", True)
+    return _engine_evaluate(*args, **kwargs)
 
 def _mandate(**overrides: object) -> Mandate:
     data: dict[str, object] = {

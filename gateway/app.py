@@ -15,6 +15,7 @@ from gateway.audit import AuditRecorder
 from gateway.mandate import MandateStore
 from gateway.merchant_validation import init_trusted_registry
 from gateway.notifier import Notifier
+from gateway.passport import MandatePassport
 from gateway.rail import PaymentRail
 from shared.contracts import AUTH_SECRET_ENV
 
@@ -53,6 +54,7 @@ def create_app(
 
     registry = init_trusted_registry()
     store = MandateStore()
+    passport = MandatePassport()  # fresh ML-DSA-65 key pair per process, in memory only
     audit = AuditRecorder()
     effective_clock = clock if clock is not None else _default_clock
     approvals = ApprovalManager(
@@ -69,6 +71,7 @@ def create_app(
     app.state.registry = registry
     app.state.approvals = approvals
     app.state.notifier = notifier
+    app.state.passport = passport
 
     app.include_router(
         build_router(
@@ -80,6 +83,7 @@ def create_app(
             rail=rail,
             notifier=notifier,
             approvals=approvals,
+            passport=passport,
         )
     )
     return app

@@ -213,7 +213,7 @@ def test_capabilities_connect_and_reset(monkeypatch: pytest.MonkeyPatch) -> None
         "settings": True,
         "limits": True,
         "agentdoor": False,
-        "passport": False,
+        "passport": True,
         "shield": False,
     }
 

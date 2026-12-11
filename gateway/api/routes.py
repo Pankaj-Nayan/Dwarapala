@@ -16,6 +16,7 @@ from gateway import merchant_validation, policy
 from gateway.audit import AuditRecorder
 from gateway.mandate import DuplicateMandateError, InvalidMandateError, MandateStore
 from gateway.notifier import Notifier
+from gateway.passport import MandatePassport
 from gateway.rail import PaymentRail
 from shared.contracts import (
     CHECK_NAMES,
@@ -297,9 +298,11 @@ def build_router(
     rail: PaymentRail | None = None,
     notifier: Notifier | None = None,
     approvals: ApprovalManager | None = None,
+    passport: MandatePassport | None = None,
 ) -> APIRouter:
     """Construct the FastAPI router wired to gateway dependencies."""
     router = APIRouter()
+    passport_service = passport if passport is not None else MandatePassport()
     secret_bytes = secret.encode("utf-8")
     user_token_bytes = user_token.encode("utf-8")
     approval_mgr = approvals or ApprovalManager(
@@ -332,7 +335,14 @@ def build_router(
     ) -> Mandate:
         _verify_user_token(x_dwarapala_user_token)
         try:
-            return store.create(mandate)
+            record = passport_service.sign(mandate)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Could not sign the mandate - not stored",
+            ) from exc
+        try:
+            return store.create(mandate, passport=record)
         except InvalidMandateError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -438,6 +448,13 @@ def build_router(
             )
 
             try:
+                signature_valid = passport_service.check(
+                    mandate, store.get_passport(request.mandate_id)
+                ).valid
+            except Exception:
+                signature_valid = False
+
+            try:
                 facts = merchant_validation.validate_payee(
                     request.merchant_id, request.payee_vpa, item_id=request.item_id
                 )
@@ -450,6 +467,7 @@ def build_router(
                     now,
                     revoked=revoked,
                     recent_payments=recent_payments,
+                    signature_valid=signature_valid,
                 )
                 if len(decision.checks) != len(CHECK_NAMES) or tuple(
                     c.check for c in decision.checks

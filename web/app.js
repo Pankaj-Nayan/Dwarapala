@@ -18,7 +18,8 @@
     within_total_budget: "ಒಟ್ಟು ಖರ್ಚು ನಿಮ್ಮ ಬಜೆಟ್ ಮೀರುತ್ತದೆ",
     category_allowed: "ಇದು ನೀವು ಕೇಳಿದ ವಸ್ತು ಅಲ್ಲ",
     amount_matches_merchant_price: "ಕೇಳಿದ ಮೊತ್ತ ಅಂಗಡಿಯ ನಿಜವಾದ ಬೆಲೆಗೆ ಹೊಂದುತ್ತಿಲ್ಲ",
-    within_payment_rate: "ಕಡಿಮೆ ಸಮಯದಲ್ಲಿ ಹೆಚ್ಚು ಪಾವತಿಗಳು. ನಿಮ್ಮ ವೇಗ ಮಿತಿ ಮೀರಿದೆ."
+    within_payment_rate: "ಕಡಿಮೆ ಸಮಯದಲ್ಲಿ ಹೆಚ್ಚು ಪಾವತಿಗಳು. ನಿಮ್ಮ ವೇಗ ಮಿತಿ ಮೀರಿದೆ.",
+    mandate_signature_valid: "ನಿಮ್ಮ ಅನುಮತಿಯ ಸಹಿ ಹೊಂದುತ್ತಿಲ್ಲ. ಸಹಿ ಮಾಡಿದ ನಂತರ ಅದನ್ನು ಬದಲಾಯಿಸಲಾಗಿದೆ."
   };
   var KN_HEADLINE = "ಪಾವತಿ ತಡೆಯಲಾಗಿದೆ";
   var KN_TIP = "'ರಿಫಂಡ್', 'KYC' ಅಥವಾ 'ಠೇವಣಿ' ಎಂದು ಹಣ ಕೇಳುವವರಿಗೆ ಎಂದಿಗೂ ಪಾವತಿಸಬೇಡಿ";
@@ -1821,7 +1822,6 @@
   }
 
   function renderPassportModule(container) {
-    var panel = el("div", "control-panel");
     if (!isMock && !(state.activeMandate && state.activeMandate.mandate_id)) {
       var empty = el("div", "soon-card");
       empty.appendChild(
@@ -1844,46 +1844,148 @@
       return;
     }
     var mandateId = (state.activeMandate && state.activeMandate.mandate_id) || "mandate-demo-1";
-    var statusEl = el("div", "muted", "Loading Mandate Passport for " + mandateId + "...");
+    var panel = el("div", "control-panel");
+    var statusEl = el("div", "muted", labelText("Loading your Mandate Passport...", "ನಿಮ್ಮ ಮ್ಯಾಂಡೇಟ್ ಪಾಸ್‌ಪೋರ್ಟ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ..."));
+    var details = el("div", "");
     var out = el("div", "result-slot");
     panel.appendChild(statusEl);
+    panel.appendChild(details);
     container.appendChild(panel);
     container.appendChild(out);
 
-    apiCall("GET", "/demo/mandate/" + encodeURIComponent(mandateId) + "/passport", undefined, true)
-      .then(function (data) {
-        clearNode(panel);
-        panel.appendChild(el("div", "bb-row", "Algorithm: " + data.algorithm));
-        panel.appendChild(
-          el("span", data.verified ? "badge-live" : "badge-soon", data.verified ? "Verified" : "Verification Failed")
+    function short(b64) {
+      var str = String(b64 || "");
+      return str.length > 44 ? str.slice(0, 24) + "…" + str.slice(-12) + " (" + str.length + " chars)" : str;
+    }
+
+    function load() {
+      return apiCall("GET", "/demo/mandate/" + encodeURIComponent(mandateId) + "/passport", undefined, true).then(function (data) {
+        clearNode(details);
+        statusEl.textContent = "";
+        var badgeRow = el("div", "chip-row");
+        badgeRow.appendChild(
+          el(
+            "span",
+            data.verified ? "badge-live" : "badge-soon",
+            data.verified ? labelText("Signature valid", "ಸಹಿ ಸರಿಯಾಗಿದೆ") : labelText("Signature does NOT match", "ಸಹಿ ಹೊಂದುತ್ತಿಲ್ಲ")
+          )
         );
-        panel.appendChild(el("div", "mono-box", "PK: " + String(data.public_key_b64 || "").slice(0, 28) + "..."));
-        panel.appendChild(el("div", "mono-box", "Sig: " + String(data.signature_b64 || "").slice(0, 28) + "..."));
-        var tamperBtn = el("button", "primary-btn", "Tamper one byte");
-        tamperBtn.type = "button";
-        tamperBtn.addEventListener("click", async function () {
-          try {
-            var res = await apiCall(
-              "POST",
-              "/demo/mandate/" + encodeURIComponent(mandateId) + "/passport/tamper",
-              { byte_index: 0 },
-              true
-            );
-            clearNode(out);
-            out.appendChild(
-              el("div", "finding-row danger", "Verified: " + String(res.verified) + " · " + res.explanation)
-            );
-          } catch (err) {
-            if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
-              renderErrorCard(out, err.message);
-            }
-          }
-        });
-        panel.appendChild(tamperBtn);
+        details.appendChild(badgeRow);
+        details.appendChild(el("div", "bb-row", labelText("Algorithm", "ವಿಧಾನ") + ": " + data.algorithm + " (FIPS 204, post-quantum)"));
+        if (data.timings_ms) {
+          details.appendChild(
+            el(
+              "div",
+              "bb-row",
+              labelText("Signed in", "ಸಹಿ ಸಮಯ") + " " + data.timings_ms.sign + " ms · " +
+                labelText("verified in", "ಪರಿಶೀಲನೆ") + " " + data.timings_ms.verify + " ms"
+            )
+          );
+        }
+        details.appendChild(el("div", "control-label", labelText("Public key", "ಸಾರ್ವಜನಿಕ ಕೀ")));
+        details.appendChild(el("div", "mono-box", short(data.public_key_b64)));
+        details.appendChild(el("div", "control-label", labelText("Signature", "ಸಹಿ")));
+        details.appendChild(el("div", "mono-box", short(data.signature_b64)));
+        details.appendChild(el("div", "control-label", labelText("What you signed", "ನೀವು ಸಹಿ ಮಾಡಿದ್ದು")));
+        details.appendChild(el("div", "mono-box", data.mandate_json));
+        details.appendChild(
+          el(
+            "p",
+            "muted",
+            labelText(
+              "Educational demo: signatures use the pure-Python dilithium-py library. A real deployment would use liboqs or an HSM.",
+              "ಶೈಕ್ಷಣಿಕ ಡೆಮೊ: dilithium-py ಬಳಸಲಾಗಿದೆ. ನಿಜವಾದ ವ್ಯವಸ್ಥೆಯಲ್ಲಿ liboqs ಅಥವಾ HSM ಬಳಸಬೇಕು."
+            )
+          )
+        );
+      });
+    }
+
+    var actions = el("div", "control-panel");
+    var byteLabel = el("label", "control-label", labelText("Byte to change", "ಬದಲಾಯಿಸುವ ಬೈಟ್"));
+    var byteInput = el("input", "text-input");
+    byteInput.type = "number";
+    byteInput.min = "0";
+    byteInput.value = "12";
+    byteInput.id = "passport-byte";
+    byteLabel.htmlFor = "passport-byte";
+    var copyBtn = el("button", "secondary-btn", labelText("Change one byte of a copy", "ಒಂದು ಪ್ರತಿಯ ಒಂದು ಬೈಟ್ ಬದಲಿಸಿ"));
+    copyBtn.type = "button";
+    var applyBtn = el("button", "danger-btn", labelText("Tamper the stored lock, then try to pay", "ಸಂಗ್ರಹಿಸಿದ ಲಾಕ್ ಬದಲಿಸಿ, ನಂತರ ಪಾವತಿಸಲು ಪ್ರಯತ್ನಿಸಿ"));
+    applyBtn.type = "button";
+    actions.appendChild(byteLabel);
+    actions.appendChild(byteInput);
+    actions.appendChild(copyBtn);
+    actions.appendChild(applyBtn);
+
+    async function tamper(apply) {
+      var idx = parseInt(byteInput.value, 10);
+      if (!(idx >= 0)) {
+        idx = 0;
+      }
+      copyBtn.disabled = true;
+      applyBtn.disabled = true;
+      try {
+        var res = await apiCall(
+          "POST",
+          "/demo/mandate/" + encodeURIComponent(mandateId) + "/passport/tamper",
+          { byte_index: idx, apply: apply },
+          true
+        );
+        clearNode(out);
+        var card = el("div", "result-card");
+        card.appendChild(
+          el(
+            "div",
+            "finding-row " + (res.verified ? "info" : "danger"),
+            (res.verified ? "\u2705 " : "\u26D4 ") +
+              (res.verified ? labelText("Signature still valid", "ಸಹಿ ಇನ್ನೂ ಸರಿಯಾಗಿದೆ") : labelText("Signature check failed", "ಸಹಿ ಪರಿಶೀಲನೆ ವಿಫಲವಾಗಿದೆ"))
+          )
+        );
+        card.appendChild(el("p", "muted", res.explanation));
+        out.appendChild(card);
+        if (apply) {
+          var payTitle = el("p", "control-label", labelText("Now the agent tries to pay on this lock:", "ಈಗ ಏಜೆಂಟ್ ಈ ಲಾಕ್‌ನಲ್ಲಿ ಪಾವತಿಸಲು ಪ್ರಯತ್ನಿಸುತ್ತದೆ:"));
+          out.appendChild(payTitle);
+          var paySlot = el("div", "");
+          out.appendChild(paySlot);
+          var runRes = await apiCall(
+            "POST",
+            "/demo/run",
+            { page: "soundzone_clean.html", agent: "scripted", guard: "on", mandate_id: mandateId },
+            true
+          );
+          renderResultCard(paySlot, runRes);
+          pollFeed();
+          pollScoreboard();
+        }
+        await load();
+      } catch (err) {
+        if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
+          renderErrorCard(out, err.message);
+        }
+      } finally {
+        copyBtn.disabled = false;
+        applyBtn.disabled = false;
+      }
+    }
+
+    copyBtn.addEventListener("click", function () {
+      tamper(false);
+    });
+    applyBtn.addEventListener("click", function () {
+      tamper(true);
+    });
+
+    load()
+      .then(function () {
+        container.insertBefore(actions, out);
       })
       .catch(function (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
-          statusEl.textContent = err.message;
+          statusEl.textContent = err.status === 404
+            ? labelText("This mandate is not on the server any more. Lock a new one in Ask.", "ಈ ಅನುಮತಿ ಸರ್ವರ್‌ನಲ್ಲಿ ಇಲ್ಲ. 'ಕೇಳಿ' ಯಲ್ಲಿ ಹೊಸದನ್ನು ಲಾಕ್ ಮಾಡಿ.")
+            : err.message;
         }
       });
   }

@@ -232,7 +232,8 @@
       "within_total_budget",
       "category_allowed",
       "amount_matches_merchant_price",
-      "within_payment_rate"
+      "within_payment_rate",
+      "mandate_signature_valid"
     ];
     var failedMap = {};
     failedList.forEach(function (item) {
@@ -826,7 +827,7 @@
             return;
           }
 
-          if (path.indexOf("/demo/mandate/") === 0) {
+          if (path.indexOf("/demo/mandate/") === 0 && path.indexOf("/passport") === -1) {
             var pinM2 = (headers && headers["X-Demo-Pin"]) || "";
             if (!pinM2.trim()) {
               resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
@@ -873,6 +874,12 @@
                 }
                 if (runRes.asked.amount_paise > activeM.summary.remaining_paise) {
                   extraFails.push({ check: "within_total_budget", reason: "Exceeds remaining mandate budget." });
+                }
+                if (activeM.tampered) {
+                  extraFails.push({
+                    check: "mandate_signature_valid",
+                    reason: "Your mandate's signature does not match; it was changed after you signed it"
+                  });
                 }
                 var rateCap = activeM.summary.max_payments_per_10min;
                 if (rateCap && activeM.summary.recent_payments >= rateCap) {
@@ -1152,31 +1159,59 @@
             }
             var mPart = path.slice("/demo/mandate/".length).split("/")[0];
             var mRec = mockMandates[mPart];
+            if (!mRec && mPart === "mandate-demo-1") {
+              // Mock mode without a locked mandate: use a demo mandate.
+              mRec = mockMandates[mPart] = {
+                mandate_id: mPart,
+                allowed_merchant_ids: ["soundzone", "beatmart"],
+                summary: {
+                  item: "headphones",
+                  limit_paise: 300000,
+                  budget_paise: 300000,
+                  spent_paise: 0,
+                  remaining_paise: 300000,
+                  shops: ["SoundZone Electronics", "BeatMart"],
+                  expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+                  family_approval: false,
+                  revoked: false,
+                  max_payments_per_10min: null,
+                  recent_payments: 0
+                }
+              };
+            }
             if (method === "GET" && path.endsWith("/passport")) {
               resolve({
                 status: 200,
                 data: {
-                  algorithm: "ML-DSA-65 (FIPS 204)",
+                  algorithm: "ML-DSA-65",
                   public_key_b64: "B3x8K9mP2vQ7nR4tW1yZ6cF8hJ0lN5qS...",
                   signature_b64: "mLdSa9b1c4e2f8a0d73c9e12b4f6a8c0...",
                   mandate_json: JSON.stringify(
                     mRec ? mRec.summary : { mandate_id: mPart, item: "headphones", limit_paise: 300000 }
                   ),
-                  verified: !mockPassportTampered
+                  verified: !(mockPassportTampered && mRec && mRec.tampered),
+                  timings_ms: { sign: 62.0, verify: 17.0 }
                 }
               });
               return;
             }
             if (method === "POST" && path.endsWith("/passport/tamper")) {
-              mockPassportTampered = true;
+              var applyIt = Boolean(body && body.apply);
+              if (applyIt && mRec) {
+                mockPassportTampered = true;
+                mRec.tampered = true;
+              }
               resolve({
                 status: 200,
                 data: {
                   verified: false,
+                  applied: applyIt && Boolean(mRec),
                   explanation:
-                    "Signature verification failed at byte " +
-                    ((body && body.byte_index) || 0) +
-                    ": ML-DSA-65 digest mismatch."
+                    (applyIt && mRec
+                      ? "Simulated database attack: one byte of the STORED mandate changed, raising the per-payment limit. The next payment is BLOCKED by mandate_signature_valid. "
+                      : "") +
+                    "Changed byte " + ((body && body.byte_index) || 0) +
+                    " of a copy of your mandate. ML-DSA-65 verification failed: any change to a signed mandate is caught."
                 }
               });
               return;

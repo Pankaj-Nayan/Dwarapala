@@ -69,6 +69,7 @@ CHECK_NAMES: tuple[str, ...] = (
     "category_allowed",
     "amount_matches_merchant_price",
     "within_payment_rate",
+    "mandate_signature_valid",
 )
 
 PAYMENT_RATE_WINDOW_SECONDS = 600  # within_payment_rate counts payments in the last 10 minutes
