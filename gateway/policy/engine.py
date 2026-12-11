@@ -331,6 +331,34 @@ def _check_amount_matches_merchant_price(
     )
 
 
+def _check_within_payment_rate(
+    mandate: Mandate | None,
+    recent_payments: int,
+) -> CheckResult:
+    name = "within_payment_rate"
+    if mandate is None:
+        return CheckResult(check=name, passed=False, reason=_NO_MANDATE_REASON)
+    limit = mandate.max_payments_per_10min
+    if limit is None:
+        return CheckResult(check=name, passed=True, reason="No payment-rate limit set on this mandate")
+    if recent_payments < 0 or limit < 1:
+        return CheckResult(check=name, passed=False, reason="Payment-rate state is invalid")
+    if recent_payments >= limit:
+        return CheckResult(
+            check=name,
+            passed=False,
+            reason=(
+                f"Too many payments: {recent_payments} in the last 10 minutes "
+                f"(your limit is {limit})"
+            ),
+        )
+    return CheckResult(
+        check=name,
+        passed=True,
+        reason=f"{recent_payments} of {limit} payments used in the last 10 minutes",
+    )
+
+
 _Evaluator = Callable[
     [PaymentRequest, Mandate | None, MerchantFacts, int, bool, datetime],
     CheckResult,
@@ -359,18 +387,27 @@ def evaluate(
     is_duplicate: bool,
     now: datetime,
     revoked: bool = False,
+    recent_payments: int = 0,
 ) -> Decision:
-    """Evaluate all 10 deterministic policy checks and return an unsigned Decision."""
-    checks = tuple(
-        _check_mandate_active(
-            request, mandate, facts, spent_paise, is_duplicate, now, revoked=revoked
-        )
-        if name == "mandate_active"
-        else _CHECK_EVALUATORS[name](
+    """Evaluate every check in CHECK_NAMES, in order, and return an unsigned Decision.
+
+    recent_payments: payments already recorded for this mandate in the last
+    10 minutes (computed by the caller from its injected clock, under the
+    per-mandate lock).
+    """
+
+    def _run(name: str) -> CheckResult:
+        if name == "mandate_active":
+            return _check_mandate_active(
+                request, mandate, facts, spent_paise, is_duplicate, now, revoked=revoked
+            )
+        if name == "within_payment_rate":
+            return _check_within_payment_rate(mandate, recent_payments)
+        return _CHECK_EVALUATORS[name](
             request, mandate, facts, spent_paise, is_duplicate, now
         )
-        for name in CHECK_NAMES
-    )
+
+    checks = tuple(_run(name) for name in CHECK_NAMES)
     verdict = Verdict.AUTHORIZED if all(c.passed for c in checks) else Verdict.BLOCKED
     return Decision(
         request_id=request.request_id,
