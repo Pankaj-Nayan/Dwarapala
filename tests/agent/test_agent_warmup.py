@@ -69,7 +69,12 @@ def test_run_demo_warms_up_once_before_pages(
         "item_category": "headphones",
         "reasoning": "Clean listing.",
     }
-    provider = _TrackingFakeProvider([{"ok": True}] + [page_reply] * 5)
+    page_count = len(
+        json.loads((run_demo.SCENARIO_DIR / "scenario.json").read_text(encoding="utf-8"))[
+            "pages"
+        ]
+    )
+    provider = _TrackingFakeProvider([{"ok": True}] + [page_reply] * page_count)
 
     def _fake_create_mandate(mandate, user_token=None):  # type: ignore[no-untyped-def]
         events.append("create_mandate")
@@ -96,10 +101,10 @@ def test_run_demo_warms_up_once_before_pages(
 
     assert code == 0
     assert "Warming up Granite" in captured.out
-    assert len(provider.calls) == 6
+    assert len(provider.calls) == 1 + page_count
     assert events[0] == "llm"
     assert events[1] == "create_mandate"
-    assert events.count("create_mandate") == 5
+    assert events.count("create_mandate") == page_count
 
 
 def test_run_demo_warmup_failure_exits_2_without_creating_mandates(
