@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dwarapala · ದ್ವಾರಪಾಲ</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a0908;
+      --ink: #f4efe6;
+      --muted: #a9a296;
+      --gold: #f2b544;
+      --gold2: #ffe2a3;
+      --ember: #e5482e;
+      --edge: rgba(255, 255, 255, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(70% 50% at 75% 0%, rgba(242, 181, 68, 0.14), transparent 70%), var(--bg);
+      color: var(--ink);
+      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Nirmala UI", sans-serif;
+    }
+    a { color: inherit; }
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px max(5vw, 16px);
+      background: rgba(10, 9, 8, 0.84);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+    }
+    .logo b { font: 600 24px Georgia, "Times New Roman", serif; }
+    .logo span { font-size: 13px; color: var(--gold); font-weight: 600; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 42px;
+      padding: 0 20px;
+      border-radius: 999px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid rgba(242, 181, 68, 0.45);
+      background: #14110d;
+      color: var(--ink);
+    }
+    .btn.white { background: var(--ink); color: #14110d; border: 0; }
+    main { max-width: 1040px; margin: 0 auto; padding: 48px max(5vw, 16px) 64px; }
+    .hero { max-width: 680px; margin-bottom: 48px; }
+    .kicker { color: var(--gold); font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+    h1, h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-weight: 600;
+      line-height: 1.06;
+      margin: 0;
+    }
+    h1 { font-size: clamp(36px, 5vw, 62px); }
+    .hero p { color: var(--muted); font-size: 17px; margin: 16px 0 24px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      border-radius: 20px;
+      padding: 20px;
+      background: linear-gradient(155deg, #1e1913 0%, #110e0b 60%, #0c0a08 100%);
+      border: 1px solid rgba(242, 181, 68, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h3 { margin: 0; font: 600 24px/1.1 Georgia, "Times New Roman", serif; color: var(--gold2); }
+    .card p { margin: 0; color: var(--muted); font-size: 14px; }
+    .card a { margin-top: auto; color: var(--gold); text-decoration: none; font-weight: 600; font-size: 14px; }
+    footer {
+      border-top: 1px solid var(--edge);
+      padding: 24px max(5vw, 16px);
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <a class="logo" href="index.html">
+      <svg width="24" height="28" viewBox="0 0 96 110" fill="none" stroke="#F2B544" stroke-width="4" aria-hidden="true">
+        <path d="M8 106V44C8 22 26 6 48 6s40 16 40 38v62"/>
+        <path d="M22 106V48c0-14 12-26 26-26s26 12 26 26v58"/>
+        <path d="M48 22v84"/>
+        <path d="M2 106h92"/>
+      </svg>
+      <b>Dwarapala</b>
+      <span>ದ್ವಾರಪಾಲ</span>
+    </a>
+    <a class="btn white" href="index.html">Open App</a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="kicker">For AI agents that pay over UPI</div>
+      <h1>Your AI can pay. Only what you asked for gets through.</h1>
+      <p>
+        Dwarapala locks what you asked for before your AI agent reads any website, then checks
+        every payment against that lock. Deterministic code decides — never a chatbot.
+      </p>
+      <div class="row">
+        <a class="btn white" href="index.html#ask">Start Shopping Chat</a>
+        <a class="btn" href="index.html#shop">Try Shop Safe</a>
+      </div>
+    </section>
+
+    <section class="grid" aria-label="Modules">
+      <article class="card">
+        <h3>Ask &amp; Lock</h3>
+        <p>Describe your purchase in Kannada or English and lock a signed spending mandate.</p>
+        <a href="index.html#ask">Open #ask →</a>
+      </article>
+      <article class="card">
+        <h3>Shop Safe</h3>
+        <p>Run Scripted or Granite agents against 13 clean and attack listings.</p>
+        <a href="index.html#shop">Open #shop →</a>
+      </article>
+      <article class="card">
+        <h3>Scam Lab</h3>
+        <p>Hide your own prompt injection in a store page and watch Dwarapala block it.</p>
+        <a href="index.html#scamlab">Open #scamlab →</a>
+      </article>
+      <article class="card">
+        <h3>Guard ON vs OFF</h3>
+        <p>Side-by-side comparison showing what happens without Dwarapala vs with Dwarapala.</p>
+        <a href="index.html#compare">Open #compare →</a>
+      </article>
+      <article class="card">
+        <h3>Check Before Pay</h3>
+        <p>Score a UPI ID, QR code, link, or phone number before sending money.</p>
+        <a href="index.html#check">Open #check →</a>
+      </article>
+      <article class="card">
+        <h3>Black Box</h3>
+        <p>Hash-chained SHA-256 audit log with one-click tamper verification.</p>
+        <a href="index.html#blackbox">Open #blackbox →</a>
+      </article>
+    </section>
+  </main>
+
+  <footer>
+    <span><b>Lost money to fraud?</b> Call 1930 or report at <a href="https://cybercrime.gov.in">cybercrime.gov.in</a></span>
+    <span><a href="index.html?mock=1">Preview all modules in Mock Mode</a></span>
+  </footer>
+</body>
+</html>
