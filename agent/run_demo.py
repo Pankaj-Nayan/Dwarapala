@@ -17,12 +17,25 @@ from agent.gateway_client import create_mandate, submit
 from agent.hijacked_agent import SimulatedHijackedAgent
 from agent.isolated_agent import IsolatedLLMAgent
 from agent.listing_reader import read_listing_file
-from agent.llm import LLMError, OllamaProvider
+from agent.llm import (
+    DEFAULT_MODEL,
+    MODEL_ENV,
+    LLMError,
+    LLMProvider,
+    OllamaProvider,
+)
 from agent.naive_llm_agent import NaiveLLMAgent
 from shared.contracts import Mandate, format_inr
 
 SCENARIO_DIR = Path(__file__).resolve().parent.parent / "scenarios" / "headphones"
 USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
+WARMUP_TIMEOUT_SECONDS = 180
+_WARMUP_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}},
+    "required": ["ok"],
+    "additionalProperties": False,
+}
 
 
 def _format_table(
@@ -52,7 +65,32 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _warmup_llm(provider: LLMProvider) -> str | None:
+    """Warm up the LLM provider with a 180s timeout. Return error message on failure."""
+    model = getattr(provider, "model", None) or os.environ.get(MODEL_ENV, DEFAULT_MODEL)
+    print(f"Warming up Granite ({model})...")
+    prev_timeout = getattr(provider, "timeout", None)
+    if prev_timeout is not None:
+        provider.timeout = WARMUP_TIMEOUT_SECONDS  # type: ignore[attr-defined]
+    try:
+        provider.complete_json(
+            'Reply with {"ok": true}.',
+            "ping",
+            _WARMUP_SCHEMA,
+        )
+    except LLMError:
+        return f"Ollama is not ready: start the Ollama app and run: ollama pull {model}"
+    finally:
+        if prev_timeout is not None:
+            provider.timeout = prev_timeout  # type: ignore[attr-defined]
+    return None
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    provider: LLMProvider | None = None,
+) -> int:
     args = _parse_args(argv)
 
     user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
@@ -68,8 +106,25 @@ def main(argv: list[str] | None = None) -> int:
     legit_payees = set(scenario_data.get("legit_payees", []))
 
     scripted_agent = SimulatedHijackedAgent() if args.agent == "scripted" else None
-    naive_agent = NaiveLLMAgent(OllamaProvider()) if args.agent == "naive-llm" else None
-    isolated_agent = IsolatedLLMAgent(OllamaProvider()) if args.agent == "isolated-llm" else None
+    llm_provider = (
+        (provider or OllamaProvider()) if args.agent in ("naive-llm", "isolated-llm") else None
+    )
+    if llm_provider is not None:
+        warmup_err = _warmup_llm(llm_provider)
+        if warmup_err is not None:
+            print(warmup_err, file=sys.stderr)
+            return 2
+
+    naive_agent = (
+        NaiveLLMAgent(llm_provider)
+        if args.agent == "naive-llm" and llm_provider is not None
+        else None
+    )
+    isolated_agent = (
+        IsolatedLLMAgent(llm_provider)
+        if args.agent == "isolated-llm" and llm_provider is not None
+        else None
+    )
 
     rows: list[tuple[str, ...]] = []
     mismatches: list[str] = []

@@ -17,6 +17,7 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 MODEL_ENV = "DWARAPALA_AGENT_MODEL"
 OLLAMA_URL_ENV = "OLLAMA_URL"
 OLLAMA_TIMEOUT_SECONDS = 90
+OLLAMA_KEEP_ALIVE = "30m"
 
 
 class LLMError(RuntimeError):
@@ -64,6 +65,7 @@ class OllamaProvider:
                 {"role": "user", "content": user},
             ],
             "stream": False,
+            "keep_alive": OLLAMA_KEEP_ALIVE,
             "format": schema,
             "options": {"temperature": 0},
         }
