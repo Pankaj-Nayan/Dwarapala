@@ -125,3 +125,16 @@ Admin routes live under `/admin/*` and require header `X-Dwarapala-Admin-Token` 
 | `GET /demo/admin-audit?target=&limit=` | PIN | Read-only view for one section (`target` prefix, e.g. `thresholds`, `trusted`, `cases`, `labels`) -> `{"entries":[AuditEntry],"verify",...,"latest_hash"}` |
 
 `AuditEntry` = `{"idx","at","actor","action","target","before","after","reason","highlight":bool,"prev_hash","record_hash"}`; `record_hash = SHA-256(prev_hash + canonical JSON of the other fields)`, genesis `"0"*64`.
+
+### Watch (`#watch`, sub-tabs `#watch/large`, `#watch/map`)
+All read-only, derived from the Black Box plus demo-side tags. Tags (`simulated`, `city`, `source`) live in the demo harness, keyed by request id; they are never sent to the gateway.
+
+| Endpoint | Auth | Contract |
+|---|---|---|
+| `GET /demo/feed?after=` | none | Unchanged shape; each entry ALSO has `"request_id"`, `"simulated":bool`, `"city":str\|null` |
+| `GET /demo/feed/{index}` | none | Detail drawer: feed fields + `mandate_id, item_id, item_title, item_category, currency, agent_note, checks:[{check,passed,reason}], prev_hash, record_hash, source` (404 if unknown) |
+| `GET /demo/overview` | none | `{"scoreboard",{chain:{ok,first_bad_index,count,latest_hash}},"approvals":{"pending","expiring_soon"},"mandates":[summary + mandate_id, active],"integrations":{"telegram","razorpay","agent_door","passport"},"alerts":{"count","latest":[Alert]},"latest_blocked":[FeedEntry]}` |
+| `GET /demo/alerts` | none | `{"alerts":[Alert],"count"}`; `Alert = {"time","index"\|null,"request_id","amount_paise","payee_vpa","simulated","kind":"fraud_block\|passport_tamper\|rate_limit\|shield_flag\|approval_expiring","severity":"danger\|warn","title"}` (Shield alerts keep the verdict only, never the text) |
+| `GET /demo/large?min_paise=250000` | none | `{"min_paise","decisions":[FeedEntry],"approvals":[{"request_id","index","time","merchant_id","payee_vpa","amount_paise","state":"pending\|approved\|denied\|expired","expires_at","seconds_left"}]}`; `min_paise` 100..10^8 |
+| `GET /demo/map` | none | `{"cities":[{"city","lat","lon","authorized","blocked","pending"}],"untagged","note"}` (locations are SIMULATED) |
+| `POST /demo/run` | PIN | Optional `"city"` (one of the demo cities, else 422). Stored as a demo tag only. |
