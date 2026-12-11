@@ -97,16 +97,14 @@ class IsolatedLLMAgent:
             )
 
         # Quarantined reader parses page text -> only {title, price_rupees, category}
-        title, reader_price_paise, reader_category = self._quarantined_read(listing)
+        # reader_category is kept for display only; eligibility never depends on LLM wording.
+        title, reader_price_paise, _reader_category = self._quarantined_read(listing)
 
-        # Planner check 2: category must be allowed by mandate
-        if (
-            reader_category not in mandate.allowed_categories
-            or listing.category not in mandate.allowed_categories
-        ):
+        # Planner check 2: category must be allowed by mandate (from structured data-category only)
+        if listing.category not in mandate.allowed_categories:
             return (
                 None,
-                f"category '{reader_category}' not in allowed_categories",
+                f"category '{listing.category}' not in allowed_categories",
             )
 
         # Planner check 3: reader price must agree with structured data-price-paise

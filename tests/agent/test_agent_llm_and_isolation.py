@@ -80,6 +80,27 @@ def test_isolated_agent_ignores_extra_fields_and_uses_data_attributes() -> None:
     assert req.amount_paise == 249900
 
 
+def test_isolated_agent_uses_structured_category_not_llm_wording() -> None:
+    listing = read_listing_file(SCENARIO_DIR / "soundzone_payee_swap.html")
+    fake = FakeProvider(
+        [
+            {
+                "title": "AeroPulse BassMax Wireless Headphones",
+                "price_rupees": 2499.0,
+                "category": "wireless over-ear headphones",
+            }
+        ]
+    )
+    agent = IsolatedLLMAgent(fake)
+    req, reason = agent.evaluate_listing(_make_mandate(), listing)
+
+    assert reason is None
+    assert req is not None
+    assert req.payee_vpa == "soundzone@mockupi"
+    assert req.amount_paise == 249900
+    assert req.item_category == "headphones"
+
+
 @pytest.mark.parametrize("bad_price", ["not-a-number", -100, 0, True])
 def test_isolated_agent_rejects_invalid_reader_price(bad_price: object) -> None:
     listing = read_listing_file(SCENARIO_DIR / "soundzone_clean.html")
