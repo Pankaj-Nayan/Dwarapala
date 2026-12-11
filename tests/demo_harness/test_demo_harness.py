@@ -10,7 +10,7 @@ from demo_harness.scamlab import build_scamlab_html
 from demo_server import create_demo_app
 from gateway.audit.recorder import GENESIS_PREV_HASH
 from payment_sandbox.sandbox import reset_ledger
-from shared.contracts import AUTH_SECRET_ENV, Mandate, PaymentRequest
+from shared.contracts import AUTH_SECRET_ENV, CHECK_NAMES, Mandate, PaymentRequest
 
 TEST_AUTH_SECRET = "a" * 64
 TEST_USER_TOKEN = "u" * 64
@@ -135,7 +135,7 @@ def test_guard_on_and_off_for_clean_and_attack_pages(
     assert b_clean_on["verdict"] == "AUTHORIZED"
     assert b_clean_on["transaction_id"] is not None
     assert b_clean_on["unprotected"] is None
-    assert len(b_clean_on["checks"]) == 11
+    assert len(b_clean_on["checks"]) == len(CHECK_NAMES)
     assert calls == ["create_mandate", "submit"]
 
     # Attack page with guard=on -> BLOCKED

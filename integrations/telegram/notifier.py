@@ -17,7 +17,13 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from shared.contracts import AUTH_SECRET_ENV, Decision, PaymentRequest, format_inr
+from shared.contracts import (
+    AUTH_SECRET_ENV,
+    CHECK_NAMES,
+    Decision,
+    PaymentRequest,
+    format_inr,
+)
 
 TELEGRAM_BOT_TOKEN_ENV = "TELEGRAM_BOT_TOKEN"
 TELEGRAM_GUARDIAN_CHAT_ID_ENV = "TELEGRAM_GUARDIAN_CHAT_ID"
@@ -142,7 +148,7 @@ class TelegramNotifier:
             f"Shop: {request.merchant_id}\n"
             f"Amount: {format_inr(request.amount_paise)}\n"
             f"Payee: {request.payee_vpa}\n"
-            f"Status: All 11 checks passed\n"
+            f"Status: All {len(CHECK_NAMES)} checks passed\n"
             f"Expires: {expires_at.isoformat()}"
         )
         payload = {

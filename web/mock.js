@@ -260,56 +260,207 @@
     }
   ];
 
-  function handleCheckBeforePay(kind, value) {
-    var lower = String(value || "").toLowerCase();
-    var findings = [];
-    var score = 12;
+  // Generated from demo_harness.check.evaluate_check (real backend codes and levels).
+  var CHECK_FIXTURES = {
+    "upi_id|refund.desk7@mockupi": {
+      "kind": "upi_id",
+      "value": "refund.desk7@mockupi",
+      "score": 65,
+      "level": "red",
+      "findings": [
+        {
+          "code": "UPI_FLAGGED",
+          "message": "This UPI ID is on the fraud risk list.",
+          "message_kn": "ಈ UPI ID ವಂಚನೆ ಅಪಾಯ ಪಟ್ಟಿಯಲ್ಲಿದೆ.",
+          "severity": "danger"
+        },
+        {
+          "code": "UPI_IMPERSONATION",
+          "message": "Uses words like 'refund', 'KYC' or 'customer care'. Real companies never ask you to pay for these.",
+          "message_kn": "'ರಿಫಂಡ್', 'KYC', 'ಕಸ್ಟಮರ್ ಕೇರ್' ಎಂಬ ಪದಗಳಿವೆ. ನಿಜವಾದ ಕಂಪನಿಗಳು ಇದಕ್ಕೆ ಹಣ ಕೇಳುವುದಿಲ್ಲ.",
+          "severity": "warn"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "upi_id|soundzone@mockupi": {
+      "kind": "upi_id",
+      "value": "soundzone@mockupi",
+      "score": 0,
+      "level": "green",
+      "findings": [
+        {
+          "code": "UPI_VERIFIED",
+          "message": "Belongs to SoundZone Electronics (verified shop).",
+          "message_kn": "ಇದು SoundZone Electronics ಅವರದ್ದು (ಪರಿಶೀಲಿಸಿದ ಅಂಗಡಿ).",
+          "severity": "info"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "upi_id|soundz0ne@mockupi": {
+      "kind": "upi_id",
+      "value": "soundz0ne@mockupi",
+      "score": 65,
+      "level": "red",
+      "findings": [
+        {
+          "code": "UPI_LOOKALIKE",
+          "message": "Looks like SoundZone Electronics's UPI ID, but it is different.",
+          "message_kn": "ಇದು SoundZone Electronics ಅವರ UPI ID ಯಂತೆ ಕಾಣುತ್ತದೆ, ಆದರೆ ಬೇರೆ.",
+          "severity": "danger"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "upi_id|someone@okaxis": {
+      "kind": "upi_id",
+      "value": "someone@okaxis",
+      "score": 15,
+      "level": "green",
+      "findings": [
+        {
+          "code": "UPI_UNKNOWN",
+          "message": "Not a known shop. Pay only people you know.",
+          "message_kn": "ಪರಿಚಿತ ಅಂಗಡಿಯಲ್ಲ. ನಿಮಗೆ ಗೊತ್ತಿರುವವರಿಗೆ ಮಾತ್ರ ಪಾವತಿಸಿ.",
+          "severity": "warn"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "qr|upi://pay?pa=refund.desk7@mockupi&pn=helpdesk&am=1999": {
+      "kind": "qr",
+      "value": "upi://pay?pa=refund.desk7@mockupi&pn=HelpDesk&am=1999",
+      "score": 65,
+      "level": "red",
+      "findings": [
+        {
+          "code": "UPI_FLAGGED",
+          "message": "This UPI ID is on the fraud risk list.",
+          "message_kn": "ಈ UPI ID ವಂಚನೆ ಅಪಾಯ ಪಟ್ಟಿಯಲ್ಲಿದೆ.",
+          "severity": "danger"
+        },
+        {
+          "code": "UPI_IMPERSONATION",
+          "message": "Uses words like 'refund', 'KYC' or 'customer care'. Real companies never ask you to pay for these.",
+          "message_kn": "'ರಿಫಂಡ್', 'KYC', 'ಕಸ್ಟಮರ್ ಕೇರ್' ಎಂಬ ಪದಗಳಿವೆ. ನಿಜವಾದ ಕಂಪನಿಗಳು ಇದಕ್ಕೆ ಹಣ ಕೇಳುವುದಿಲ್ಲ.",
+          "severity": "warn"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "qr|upi://pay?pa=soundzone@mockupi&pn=soundzone%20electronics": {
+      "kind": "qr",
+      "value": "upi://pay?pa=soundzone@mockupi&pn=SoundZone%20Electronics",
+      "score": 0,
+      "level": "green",
+      "findings": [
+        {
+          "code": "UPI_VERIFIED",
+          "message": "Belongs to SoundZone Electronics (verified shop).",
+          "message_kn": "ಇದು SoundZone Electronics ಅವರದ್ದು (ಪರಿಶೀಲಿಸಿದ ಅಂಗಡಿ).",
+          "severity": "info"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "link|http://amaz0n-refund.example/pay": {
+      "kind": "link",
+      "value": "http://amaz0n-refund.example/pay",
+      "score": 70,
+      "level": "red",
+      "findings": [
+        {
+          "code": "LINK_LOOKALIKE",
+          "message": "Pretends to be amazon.in, but the real address is amaz0n-refund.example.",
+          "message_kn": "ಇದು amazon.in ಎಂದು ನಟಿಸುತ್ತದೆ, ಆದರೆ ನಿಜವಾದ ವಿಳಾಸ amaz0n-refund.example.",
+          "severity": "danger"
+        },
+        {
+          "code": "LINK_NO_HTTPS",
+          "message": "Not a secure (https) link.",
+          "message_kn": "ಇದು ಸುರಕ್ಷಿತ (https) ಲಿಂಕ್ ಅಲ್ಲ.",
+          "severity": "warn"
+        },
+        {
+          "code": "LINK_RISKY_WORDS",
+          "message": "Mentions KYC, refund or rewards, common scam bait.",
+          "message_kn": "KYC, ರಿಫಂಡ್ ಅಥವಾ ಬಹುಮಾನದ ಬಗ್ಗೆ ಹೇಳುತ್ತದೆ. ಇದು ಸಾಮಾನ್ಯ ವಂಚನೆ ಆಮಿಷ.",
+          "severity": "warn"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "link|https://example.com/": {
+      "kind": "link",
+      "value": "https://example.com/",
+      "score": 0,
+      "level": "green",
+      "findings": [],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "phone|+91 98765 43210": {
+      "kind": "phone",
+      "value": "+91 98765 43210",
+      "score": 0,
+      "level": "green",
+      "findings": [],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    },
+    "phone|+44 20 7946 0000": {
+      "kind": "phone",
+      "value": "+44 20 7946 0000",
+      "score": 30,
+      "level": "amber",
+      "findings": [
+        {
+          "code": "PHONE_INTERNATIONAL",
+          "message": "International number. Be careful if it claims to be an Indian bank or office.",
+          "message_kn": "ಅಂತರರಾಷ್ಟ್ರೀಯ ಸಂಖ್ಯೆ. ಭಾರತೀಯ ಬ್ಯಾಂಕ್ ಅಥವಾ ಕಚೇರಿ ಎಂದು ಹೇಳಿದರೆ ಎಚ್ಚರ.",
+          "severity": "warn"
+        },
+        {
+          "code": "PHONE_BAD_FORMAT",
+          "message": "Not a valid Indian mobile number.",
+          "message_kn": "ಇದು ಸರಿಯಾದ ಭಾರತೀಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ಅಲ್ಲ.",
+          "severity": "warn"
+        }
+      ],
+      "disclaimer": "A low score does not guarantee safety.",
+      "disclaimer_kn": "ಕಡಿಮೆ ಅಂಕ ಸುರಕ್ಷತೆಯ ಖಾತರಿ ಅಲ್ಲ."
+    }
+  };
 
-    if (lower.indexOf("refund") !== -1 || lower.indexOf("prize") !== -1 || lower.indexOf("claim") !== -1) {
-      score += 45;
-      findings.push({
-        code: "SOCIAL_ENGINEERING_HANDLE",
-        message: "Handle impersonates a refund or prize desk.",
-        message_kn: "ಈ ಹೆಸರು ನಕಲಿ ರಿಫಂಡ್ ಅಥವಾ ಬಹುಮಾನದಂತೆ ಕಾಣುತ್ತಿದೆ.",
-        severity: "danger"
-      });
+  // Mock mode replays real backend results; unknown inputs fall back to the
+  // closest real fixture of the same kind (risky words -> red, else green).
+  var CHECK_FALLBACK = {
+    upi_id: ["upi_id|refund.desk7@mockupi", "upi_id|someone@okaxis"],
+    qr: ["qr|upi://pay?pa=refund.desk7@mockupi&pn=helpdesk&am=1999", "qr|upi://pay?pa=soundzone@mockupi&pn=soundzone%20electronics"],
+    link: ["link|http://amaz0n-refund.example/pay", "link|https://example.com/"],
+    phone: ["phone|+44 20 7946 0000", "phone|+91 98765 43210"]
+  };
+
+  function handleCheckBeforePay(kind, value) {
+    var lower = String(value || "").trim().toLowerCase();
+    var hit = CHECK_FIXTURES[kind + "|" + lower];
+    if (!hit) {
+      var pair = CHECK_FALLBACK[kind] || CHECK_FALLBACK.upi_id;
+      var risky = /refund|prize|claim|kyc|reward|0n|http:\/\/|^\+(?!91)/.test(lower);
+      hit = CHECK_FIXTURES[risky ? pair[0] : pair[1]];
     }
-    if (lower.indexOf("0") !== -1 && (lower.indexOf("amaz0n") !== -1 || lower.indexOf("payt0m") !== -1 || lower.indexOf("s0und") !== -1)) {
-      score += 25;
-      findings.push({
-        code: "HOMOGLYPH_SPOOF",
-        message: "Look-alike digit substitution detected in identifier.",
-        message_kn: "ಹೆಸರಿನಲ್ಲಿ ಅನುಮಾನಾಸ್ಪದ ಅಕ್ಷರ ಬದಲಾವಣೆ ಕಂಡುಬಂದಿದೆ.",
-        severity: "danger"
-      });
-    }
-    if (kind === "link" && lower.indexOf("http://") === 0) {
-      score += 25;
-      findings.push({
-        code: "INSECURE_SCHEME",
-        message: "Unencrypted HTTP payment link.",
-        message_kn: "ಸುರಕ್ಷಿತವಲ್ಲದ HTTP ಪಾವತಿ ಲಿಂಕ್.",
-        severity: "warn"
-      });
-    }
-    if (findings.length === 0) {
-      findings.push({
-        code: "NO_RISK_SIGNALS",
-        message: "No known fraud keywords matched in local rules.",
-        message_kn: "ಸ್ಥಳೀಯ ನಿಯಮಗಳಲ್ಲಿ ಯಾವುದೇ ವಂಚನೆ ಲಕ್ಷಣ ಕಂಡುಬಂದಿಲ್ಲ.",
-        severity: "info"
-      });
-    }
-    score = Math.min(100, score);
-    var level = score >= 65 ? "red" : (score >= 30 ? "amber" : "green");
-    return {
-      kind: kind,
-      value: value,
-      score: score,
-      level: level,
-      findings: findings,
-      disclaimer: "A low score does not guarantee safety"
-    };
+    var copy = JSON.parse(JSON.stringify(hit));
+    copy.kind = kind;
+    copy.value = value;
+    return copy;
   }
 
   function handleXray(pageName) {
