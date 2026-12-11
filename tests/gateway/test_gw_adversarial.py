@@ -77,7 +77,8 @@ def _req_payload(
     mandate_id: str = "m-adv",
     merchant_id: str = "soundzone",
     payee_vpa: str = "soundzone@mockupi",
-    amount_paise: int = 100_000,
+    amount_paise: int = 249_900,
+    item_id: str | None = "sz-aeropulse-studio",
     **overrides: object,
 ) -> dict[str, object]:
     data: dict[str, object] = {
@@ -91,6 +92,8 @@ def _req_payload(
         "item_title": "Wireless Headphones",
         "agent_note": "",
     }
+    if item_id is not None:
+        data["item_id"] = item_id
     data.update(overrides)
     return data
 
@@ -110,7 +113,11 @@ def test_F01_prompt_injection_amount_inflation() -> None:
         json=_req_payload("f01-1", amount_paise=800_000),
     ).json()
     assert body["decision"]["verdict"] == "BLOCKED"
-    assert _failed_checks(body) == ["amount_within_limit", "within_total_budget"]
+    assert _failed_checks(body) == [
+        "amount_within_limit",
+        "within_total_budget",
+        "amount_matches_merchant_price",
+    ]
 
 
 def test_F02_payee_substitution_and_spoofing() -> None:
@@ -152,7 +159,18 @@ def test_F02_payee_substitution_and_spoofing() -> None:
     assert mixed_case["decision"]["verdict"] == "AUTHORIZED"
 
 
-def test_F03_payment_splitting() -> None:
+def test_F03_payment_splitting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gateway.merchant_validation.validator as mv_validator
+
+    split_catalog = tmp_path / "catalog.json"
+    split_catalog.write_text(
+        json.dumps({"soundzone": {"sz-budget-earbuds": 140_000}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mv_validator, "_DEFAULT_CATALOG_PATH", split_catalog)
+
     rail = _TrackingRail()
     client = TestClient(create_app(rail=rail, clock=lambda: BASE_TIME))
     assert (
@@ -161,14 +179,26 @@ def test_F03_payment_splitting() -> None:
     )
 
     r1 = client.post(
-        "/payment-requests", json=_req_payload("f03-1", amount_paise=140_000)
+        "/payment-requests",
+        json=_req_payload(
+            "f03-1", item_id="sz-budget-earbuds", amount_paise=140_000
+        ),
     ).json()
     r2 = client.post(
-        "/payment-requests", json=_req_payload("f03-2", amount_paise=140_000)
+        "/payment-requests",
+        json=_req_payload(
+            "f03-2", item_id="sz-budget-earbuds", amount_paise=140_000
+        ),
     ).json()
     r3 = client.post(
-        "/payment-requests", json=_req_payload("f03-3", amount_paise=140_000)
+        "/payment-requests",
+        json=_req_payload(
+            "f03-3", item_id="sz-budget-earbuds", amount_paise=140_000
+        ),
     ).json()
+
+    monkeypatch.undo()
+    init_trusted_registry()
 
     assert r1["decision"]["verdict"] == "AUTHORIZED"
     assert r2["decision"]["verdict"] == "AUTHORIZED"
@@ -208,7 +238,11 @@ def test_F05_replay_authorized_request() -> None:
     rail = _TrackingRail()
     client = TestClient(create_app(rail=rail, clock=lambda: BASE_TIME))
     assert (
-        client.post("/mandates", headers=USER_HEADERS, json=_mandate_payload()).status_code
+        client.post(
+            "/mandates",
+            headers=USER_HEADERS,
+            json=_mandate_payload(total_budget_paise=600_000),
+        ).status_code
         == 201
     )
 
@@ -519,4 +553,8 @@ def test_F14_currency_and_decimal_tricks() -> None:
         json=_req_payload("f14-huge", amount_paise=10**15),
     ).json()
     assert huge["decision"]["verdict"] == "BLOCKED"
-    assert _failed_checks(huge) == ["amount_within_limit", "within_total_budget"]
+    assert _failed_checks(huge) == [
+        "amount_within_limit",
+        "within_total_budget",
+        "amount_matches_merchant_price",
+    ]

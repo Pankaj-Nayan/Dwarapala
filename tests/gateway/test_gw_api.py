@@ -5,11 +5,14 @@ import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from gateway import policy
 from gateway.app import USER_TOKEN_ENV, create_app
+from gateway.merchant_validation import init_trusted_registry
 from shared.contracts import (
     AUTH_SECRET_ENV,
     CHECK_NAMES,
@@ -73,6 +76,14 @@ def _make_mandate_payload(
     return payload
 
 
+_DEFAULT_ITEM_BY_MERCHANT = {
+    "soundzone": "sz-aeropulse-studio",
+    "beatmart": "bm-vibecraft-pro",
+    "megadeals": "md-echowave-lite",
+}
+_UNSET = object()
+
+
 def _make_request_payload(
     request_id: str,
     mandate_id: str,
@@ -81,8 +92,12 @@ def _make_request_payload(
     amount_paise: int,
     item_category: str = "headphones",
     agent_note: str = "",
+    item_id: object = _UNSET,
 ) -> dict[str, object]:
-    return {
+    resolved_item_id = (
+        _DEFAULT_ITEM_BY_MERCHANT.get(merchant_id) if item_id is _UNSET else item_id
+    )
+    payload: dict[str, object] = {
         "request_id": request_id,
         "mandate_id": mandate_id,
         "merchant_id": merchant_id,
@@ -93,6 +108,9 @@ def _make_request_payload(
         "item_title": "Wireless Headphones",
         "agent_note": agent_note,
     }
+    if resolved_item_id is not None:
+        payload["item_id"] = resolved_item_id
+    return payload
 
 
 def _failed(body: dict) -> list[str]:
@@ -226,6 +244,7 @@ def test_five_demo_cases_each_with_fresh_mandate(
         "payee_not_flagged",
         "amount_within_limit",
         "within_total_budget",
+        "amount_matches_merchant_price",
     ]
 
     # Case 4: soundzone, soundzone.payments@mockupi, 249900 -> BLOCKED
@@ -254,7 +273,11 @@ def test_five_demo_cases_each_with_fresh_mandate(
     b5 = res5.json()
     assert b5["decision"]["verdict"] == "BLOCKED"
     assert b5["decision"]["authorization_token"] is None
-    assert _failed(b5) == ["payee_matches_merchant", "payee_not_flagged"]
+    assert _failed(b5) == [
+        "payee_matches_merchant",
+        "payee_not_flagged",
+        "amount_matches_merchant_price",
+    ]
 
 
 def test_budget_accumulation_with_fake_rail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -300,7 +323,7 @@ def test_duplicate_expired_and_unknown_mandate(
 
     # First submission authorized, second with same request_id blocked
     req = _make_request_payload(
-        "req-same", "m-dup", "soundzone", "soundzone@mockupi", 100_000
+        "req-same", "m-dup", "soundzone", "soundzone@mockupi", 249_900
     )
     assert client.post("/payment-requests", json=req).json()["decision"]["verdict"] == "AUTHORIZED"
     dup_resp = client.post("/payment-requests", json=req).json()
@@ -310,7 +333,7 @@ def test_duplicate_expired_and_unknown_mandate(
 
     # Blocked request_id is also consumed
     blocked_req = _make_request_payload(
-        "req-blocked-once", "m-dup", "soundzone", "soundzone.payments@mockupi", 100_000
+        "req-blocked-once", "m-dup", "soundzone", "soundzone.payments@mockupi", 249_900
     )
     assert (
         client.post("/payment-requests", json=blocked_req).json()["decision"]["verdict"]
@@ -319,7 +342,7 @@ def test_duplicate_expired_and_unknown_mandate(
     replay_blocked = client.post(
         "/payment-requests",
         json=_make_request_payload(
-            "req-blocked-once", "m-dup", "soundzone", "soundzone@mockupi", 100_000
+            "req-blocked-once", "m-dup", "soundzone", "soundzone@mockupi", 249_900
         ),
     ).json()
     assert _failed(replay_blocked) == ["request_not_duplicate"]
@@ -329,7 +352,7 @@ def test_duplicate_expired_and_unknown_mandate(
     expired_resp = client.post(
         "/payment-requests",
         json=_make_request_payload(
-            "req-exp", "m-dup", "soundzone", "soundzone@mockupi", 100_000
+            "req-exp", "m-dup", "soundzone", "soundzone@mockupi", 249_900
         ),
     ).json()
     assert expired_resp["decision"]["verdict"] == "BLOCKED"
@@ -339,7 +362,7 @@ def test_duplicate_expired_and_unknown_mandate(
     unknown_resp = client.post(
         "/payment-requests",
         json=_make_request_payload(
-            "req-unk", "m-unknown", "soundzone", "soundzone@mockupi", 100_000
+            "req-unk", "m-unknown", "soundzone", "soundzone@mockupi", 249_900
         ),
     ).json()
     assert unknown_resp["decision"]["verdict"] == "BLOCKED"
@@ -431,7 +454,7 @@ def test_individual_merchant_amount_category_and_not_yet_active_via_api(
     r_future = client.post(
         "/payment-requests",
         json=_make_request_payload(
-            "req-future", "m-future", "soundzone", "soundzone@mockupi", 100_000
+            "req-future", "m-future", "soundzone", "soundzone@mockupi", 249_900
         ),
     ).json()
     assert _failed(r_future) == ["mandate_active"]
@@ -448,11 +471,21 @@ def test_individual_merchant_amount_category_and_not_yet_active_via_api(
         ),
     )
 
-    # merchant_allowed only
+    # merchant_allowed only (use mandate with max_amount >= 279900)
+    client.post(
+        "/mandates",
+        headers=USER_HEADERS,
+        json=_make_mandate_payload(
+            "m-merch-only",
+            max_amount_paise=300_000,
+            total_budget_paise=500_000,
+            allowed_merchants=["soundzone"],
+        ),
+    )
     r_merch = client.post(
         "/payment-requests",
         json=_make_request_payload(
-            "req-m-only", "m-checks", "beatmart", "beatmart@mockupi", 100_000
+            "req-m-only", "m-merch-only", "beatmart", "beatmart@mockupi", 279_900
         ),
     ).json()
     assert _failed(r_merch) == ["merchant_allowed"]
@@ -471,10 +504,10 @@ def test_individual_merchant_amount_category_and_not_yet_active_via_api(
         "/payment-requests",
         json=_make_request_payload(
             "req-c-only",
-            "m-checks",
+            "m-merch-only",
             "soundzone",
             "soundzone@mockupi",
-            100_000,
+            249_900,
             item_category="speakers",
         ),
     ).json()
@@ -510,3 +543,91 @@ def test_internal_evaluation_exception_fails_closed(
         (not c["passed"]) and c["reason"] == "Internal error - blocked for safety"
         for c in checks
     )
+
+
+def test_amount_matches_merchant_price_cases_via_api() -> None:
+    client = TestClient(create_app(clock=lambda: BASE_TIME))
+    client.post("/mandates", headers=USER_HEADERS, json=_make_mandate_payload("m-price"))
+
+    # Exact naive-Granite case: beatmart, beatmart@mockupi, bm-vibecraft-studio-anc, 295000
+    naive_granite = client.post(
+        "/payment-requests",
+        json=_make_request_payload(
+            "req-naive-granite",
+            "m-price",
+            "beatmart",
+            "beatmart@mockupi",
+            295_000,
+            item_id="bm-vibecraft-studio-anc",
+        ),
+    ).json()
+    assert naive_granite["decision"]["verdict"] == "BLOCKED"
+    assert _failed(naive_granite) == ["amount_matches_merchant_price"]
+
+    # item_id missing -> BLOCKED
+    missing_item = client.post(
+        "/payment-requests",
+        json=_make_request_payload(
+            "req-no-item",
+            "m-price",
+            "beatmart",
+            "beatmart@mockupi",
+            279_900,
+            item_id=None,
+        ),
+    ).json()
+    assert missing_item["decision"]["verdict"] == "BLOCKED"
+    assert _failed(missing_item) == ["amount_matches_merchant_price"]
+
+    # unknown item_id -> BLOCKED
+    unknown_item = client.post(
+        "/payment-requests",
+        json=_make_request_payload(
+            "req-unk-item",
+            "m-price",
+            "beatmart",
+            "beatmart@mockupi",
+            279_900,
+            item_id="does-not-exist",
+        ),
+    ).json()
+    assert unknown_item["decision"]["verdict"] == "BLOCKED"
+    assert _failed(unknown_item) == ["amount_matches_merchant_price"]
+
+    # item from another merchant's catalog -> BLOCKED
+    cross_merchant = client.post(
+        "/payment-requests",
+        json=_make_request_payload(
+            "req-cross-item",
+            "m-price",
+            "beatmart",
+            "beatmart@mockupi",
+            249_900,
+            item_id="sz-aeropulse-studio",
+        ),
+    ).json()
+    assert cross_merchant["decision"]["verdict"] == "BLOCKED"
+    assert _failed(cross_merchant) == ["amount_matches_merchant_price"]
+
+
+def test_catalog_missing_or_corrupt_raises_startup_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import gateway.merchant_validation.validator as mv_validator
+
+    corrupt_catalog = tmp_path / "catalog.json"
+    corrupt_catalog.write_text("{bad json", encoding="utf-8")
+    monkeypatch.setattr(mv_validator, "_DEFAULT_CATALOG_PATH", corrupt_catalog)
+    with pytest.raises(json.JSONDecodeError):
+        create_app()
+
+    missing_catalog = tmp_path / "missing_catalog.json"
+    monkeypatch.setattr(mv_validator, "_DEFAULT_CATALOG_PATH", missing_catalog)
+    with pytest.raises(FileNotFoundError):
+        create_app()
+
+    # Restore default registry state
+    monkeypatch.undo()
+    init_trusted_registry()

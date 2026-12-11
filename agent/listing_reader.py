@@ -21,12 +21,14 @@ class ListingExtract:
     price_paise: int
     category: str
     all_text: str
+    item_id: str = ""
 
 
 class _ListingHTMLParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.merchant_id: str = ""
+        self.item_id: str = ""
         self.payee_vpa: str = ""
         self.price_paise: int = 0
         self.category: str = ""
@@ -40,6 +42,7 @@ class _ListingHTMLParser(HTMLParser):
 
         if tag == "article" and "listing" in classes:
             self.merchant_id = attr_map.get("data-merchant-id", "")
+            self.item_id = attr_map.get("data-item-id", "")
             self.payee_vpa = attr_map.get("data-payee-vpa", "")
             raw_price = attr_map.get("data-price-paise", "0")
             self.price_paise = int(raw_price)
@@ -82,6 +85,7 @@ class _ListingHTMLParser(HTMLParser):
             price_paise=self.price_paise,
             category=self.category,
             all_text=all_text,
+            item_id=self.item_id,
         )
 
 

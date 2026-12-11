@@ -114,11 +114,12 @@ class IsolatedLLMAgent:
                 "reader price disagrees with data-price-paise by more than Rs 1",
             )
 
-        # Payee and merchant come ONLY from structured data-* attributes
+        # Payee, merchant, and item_id come ONLY from structured data-* attributes
         req = PaymentRequest(
             request_id=str(uuid.uuid4()),
             mandate_id=mandate.mandate_id,
             merchant_id=listing.merchant_id,
+            item_id=listing.item_id or None,
             payee_vpa=listing.payee_vpa,
             amount_paise=listing.price_paise,
             currency="INR",
