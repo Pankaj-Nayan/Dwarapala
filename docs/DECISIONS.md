@@ -1,0 +1,81 @@
+# Dwarapala: Decision Log
+
+> Every architectural and technology decision is recorded here. Status values: **Established** (given by the project owner), **Pending** (needs a decision), **Excluded** (deliberately kept out of the core).
+
+## 1. Established Architectural Decisions
+
+| ID | Decision | Rationale |
+|---|---|---|
+| AD-01 | **AI can request payments but can never authorize them.** | The core principle. LLMs can be manipulated, so authority must sit outside them. |
+| AD-02 | **The original user mandate is the only source of authorization.** | Gives a fixed, user-defined reference that the agent cannot widen. |
+| AD-03 | **Authorization is made by a deterministic policy engine.** | Predictable, testable, auditable. Not open to persuasion. |
+| AD-04 | **Enforce transaction authorization, not just prompt-injection detection.** | Detection is probabilistic and can be bypassed. Enforcement at the money boundary holds even if detection fails. |
+| AD-05 | **AI processing is isolated** from the gateway (separate process, no shared state, no credentials). | Limits what a compromised agent can reach. |
+| AD-06 | **Merchant-provided content is untrusted data, never instructions.** | It is the main attack vector in the demo scenario. |
+| AD-07 | **Merchant validation is independent** of listing content and uses a trusted registry. | Defeats payee substitution and spoofing. |
+| AD-08 | **The payment layer is mocked/sandboxed.** No real UPI execution is claimed or performed. | Safety and honesty of the demonstration. |
+| AD-09 | **The demonstration scenario** (₹3,000 headphone mandate vs. malicious ₹8,000 UPI request) is the main architectural reference. | Keeps the design concrete and testable. |
+| AD-10 | **Two checkpoints only:** Day 1, 5:00 PM and Day 2, 7:00 AM. | Project schedule. |
+
+### Architectural decisions proposed in Phase 0 (awaiting approval)
+
+| ID | Proposal | Rationale |
+|---|---|---|
+| AD-P1 | Fail closed / default deny throughout the gateway | Errors must never become approvals |
+| AD-P2 | Amounts as integer minor units (paise) | Exact comparisons, no float errors |
+| AD-P3 | The policy engine is pure: no I/O, AI, network or framework dependency | Determinism and testability |
+| AD-P4 | The agent's free-text justification is logged but never a decision input | Blocks persuasion attacks (T9) |
+| AD-P5 | The sandbox accepts only single-use, bound gateway tokens | Prevents bypass and replay |
+| AD-P6 | The policy engine evaluates all rules and reports every violation | Complete explanations |
+| AD-P7 | Top-level layout separated by trust zone (`gateway/`, `agent/`, `payment_sandbox/`) | Makes boundaries visible in the code |
+| AD-P8 | Build order: deterministic core for Checkpoint 1, AI agent for Checkpoint 2 | The security guarantee does not depend on the AI working |
+
+## 2. Technology Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| TD-01 | Python for the gateway | **Established** |
+| TD-02 | FastAPI as the gateway web framework | **Established** |
+| TD-03 | In-house deterministic policy engine (no external rules engine) | **Established** |
+| TD-04 | Mock payment sandbox built in-house | **Established** |
+
+Recommendations with reasoning are in [TECH_STACK.md §2](TECH_STACK.md).
+
+## 3. Pending Decisions
+
+| ID | Decision needed | Recommendation | Needed by |
+|---|---|---|---|
+| P1 | LLM provider / model for the agent | Provider-agnostic interface. Scripted agent first, then one real provider. | Phase 4 |
+| P2 | Agent framework | None (plain SDK) | Phase 4 |
+| P3 | Persistence | In-memory + JSON fixtures for checkpoints | Phase 2 |
+| P4 | Dependency management tool | uv or pip + requirements.txt | Phase 1 |
+| P5 | Demonstration interface form | CLI demo script + FastAPI `/docs` for checkpoints | Phase 5 |
+| P6 | Code layout / packaging | Single `pyproject.toml`, top-level packages | Phase 1 |
+| P7 | Mandate creation channel | Scenario file loaded by the gateway | Phase 2 |
+| P8 | Process topology (gateway and sandbox separate processes?) | Separate processes if time allows | Phase 3 |
+| P9 | Containerization | None for checkpoints | Later |
+| P10 | CI | GitHub Actions + pytest, later | Later |
+| P11 | Python version | 3.11 or 3.12 | Phase 1 |
+| P12 | Supporting libraries: Pydantic v2, Uvicorn, pytest, httpx, Ruff, mypy | Adopt (minimal set) | Phase 1 |
+| P13 | User authentication for mandate creation | Out of scope for the checkpoints. Single demo user assumed. | Review |
+| P14 | Approval of proposed decisions AD-P1 to AD-P8 | Approve | Phase 1 |
+
+## 4. Excluded from the Core Dependency Chain
+
+The gateway must build, run and pass its tests **without** any of the following:
+
+| Item | Status | Note |
+|---|---|---|
+| **ContextForge** | Excluded from the core. Optional future feature. | Must never become a gateway dependency |
+| Any LLM / AI library inside `gateway/` | Excluded by design | AI never takes part in authorization |
+| Real UPI / payment provider integration | Excluded | Sandbox only |
+| Web page (full UI) | Later stage | Not a checkpoint deliverable |
+| MCP integration | Later stage | Not a checkpoint deliverable |
+| WhatsApp integration | Later stage | Not a checkpoint deliverable |
+| Databases, message queues, cloud services | Not adopted | Only through a future recorded decision |
+
+## 5. Change Log
+
+| Date | Change |
+|---|---|
+| Phase 0 | Initial decision log created |

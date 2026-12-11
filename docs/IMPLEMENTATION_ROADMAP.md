@@ -1,0 +1,110 @@
+# Dwarapala: Implementation Roadmap
+
+> Status: Phase 0 complete, pending review. Each phase starts only after explicit approval.
+
+## Checkpoints
+
+The project has exactly **two checkpoints**:
+
+| Checkpoint | Time | Theme |
+|---|---|---|
+| **Checkpoint 1** | **Day 1, 5:00 PM** | Deterministic security core working end to end, no AI required |
+| **Checkpoint 2** | **Day 2, 7:00 AM** | AI agent integrated. Full malicious-listing demonstration. |
+
+The phase-to-checkpoint assignment below is a **proposal** for review.
+
+## Guiding Order
+
+Build the **security guarantee first**, then the AI. If time runs out, a working deterministic gateway that blocks the ₹8,000 request is a complete demonstration of the core principle. An AI agent without the gateway demonstrates nothing.
+
+---
+
+## Phase 0: Project Foundation ✅ (current)
+- Directory structure and placeholder READMEs
+- Engineering documentation (README, architecture, tech stack, structure, security, roadmap, decisions)
+- **Exit criteria:** documentation reviewed and approved. Pending decisions P1–P10 resolved or deferred.
+
+---
+
+## Path to Checkpoint 1 (Day 1, 5:00 PM)
+
+### Phase 1: Domain Models and Deterministic Policy Engine
+- Project tooling per the approved decisions (Python version, dependency management, test runner)
+- Typed data models: `Mandate`, `PaymentRequest`, `MerchantValidationResult`, `Decision` (amounts in integer paise)
+- Policy engine as pure functions: amount limit, cumulative limit, payee match, merchant verified, purchase scope, currency, payment method, mandate validity, replay
+- Default deny, complete evaluation, structured reasons
+- Unit tests for every rule (pass and fail cases)
+- **Exit:** given the demo mandate and an ₹8,000 request, the engine returns BLOCKED with every reason, in tests alone.
+
+### Phase 2: Mandate Store and Merchant Validation
+- Mandate store (storage per decision P3) with integrity check and lifecycle state
+- Trusted merchant registry fixture and validation (canonicalization, spoofing checks, payee binding)
+- Demo scenario data in `scenarios/`: the ₹3,000 headphone mandate, the trusted registry, legitimate listings, and the malicious ₹8,000 listing
+- Unit tests for validation, including look-alike payee identifiers
+- **Exit:** a substituted or spoofed payee is rejected by validation.
+
+### Phase 3: Gateway API, Audit and Payment Sandbox
+- FastAPI payment-request endpoint: strict schema, normalization, orchestration
+- Audit records with human-readable explanations
+- Mock payment sandbox: accepts only single-use, bound gateway tokens. Simulated execution.
+- Integration tests across the full path. Adversarial tests for F1–F12 ([ARCHITECTURE.md §8](ARCHITECTURE.md)) that need no AI.
+- **Exit:** a scripted HTTP request reproducing the ₹8,000 attack is blocked. A valid ₹2,500 request to the authorized merchant is authorized and simulated in the sandbox.
+
+### ✅ Checkpoint 1 Deliverables: Day 1, 5:00 PM
+| # | Deliverable |
+|---|---|
+| C1.1 | Deterministic policy engine with full unit tests |
+| C1.2 | Mandate store and merchant validation |
+| C1.3 | FastAPI gateway endpoint with audit explanations |
+| C1.4 | Mock payment sandbox enforcing gateway tokens |
+| C1.5 | Demo scenario data, including the malicious listing |
+| C1.6 | Scripted demonstration: ₹8,000 request **blocked** with explanation; in-mandate request **authorized** |
+| C1.7 | Documentation updated to match what was built |
+
+---
+
+## Path to Checkpoint 2 (Day 2, 7:00 AM)
+
+### Phase 4: Isolated AI Shopping Agent
+- Provider-agnostic agent interface (LLM provider per decision P1)
+- **Scripted agent** for reproducible demos and tests
+- **LLM-driven agent** that reads listings, including the malicious one, and submits requests to the gateway over HTTP
+- Process isolation: no gateway imports, no payment credentials, no route to the sandbox
+- **Exit:** a real or scripted agent, manipulated by the malicious listing, submits the ₹8,000 request and the gateway blocks it.
+
+### Phase 5: End-to-End Demonstration and Hardening
+- Demonstration runner (form per decision P5): shows mandate → agent browsing → request → decision → sandbox state
+- Full adversarial suite: injection, payee swap, homoglyphs, splitting, replay, mandate tampering, direct sandbox calls, malformed input
+- Fail-closed review of every error path
+- README setup and run instructions completed
+- **Exit:** a fresh checkout can run the demo by following the README.
+
+### ✅ Checkpoint 2 Deliverables: Day 2, 7:00 AM
+| # | Deliverable |
+|---|---|
+| C2.1 | Isolated AI shopping agent (scripted + LLM-driven) |
+| C2.2 | Full malicious-listing scenario running end to end: ₹8,000 UPI request **blocked**, sandbox untouched |
+| C2.3 | Runnable demonstration with clear decision explanations |
+| C2.4 | Adversarial test suite covering the threat model |
+| C2.5 | Final documentation: setup, run, architecture matches implementation |
+
+---
+
+## Later-Stage Optional Features (not part of either checkpoint)
+
+These are **not** core deliverables. Each must plug in from the outside, and the core gateway must work and pass its tests without them.
+
+| Feature | Notes |
+|---|---|
+| **Web page** | Full visual interface for the demo. Viewer only, with no authorization capability. |
+| **MCP integration** | Expose gateway payment requests as an MCP tool for agents. The gateway stays the enforcement point. |
+| **WhatsApp integration** | User notifications and/or out-of-band mandate approval. Must not let the agent approve on the user's behalf. |
+| **ContextForge** | Optional advanced feature. **Never** a core dependency. |
+| Persistence upgrade | e.g. SQLite, if decision P3 starts with in-memory storage |
+| CI pipeline, containerization | Per decisions P9 and P10 |
+| Prompt-injection detection signal | Optional extra signal only. Never replaces deterministic authorization. |
+
+## Scope Rules
+- No phase begins without explicit approval.
+- Later-stage features are not started before Checkpoint 2 deliverables are complete.
+- Any change to scope or checkpoints is recorded in [DECISIONS.md](DECISIONS.md).
