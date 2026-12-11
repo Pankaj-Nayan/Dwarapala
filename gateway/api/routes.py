@@ -59,7 +59,7 @@ def _fail_closed_decision(
     now: datetime,
     reason: str = "Internal error - blocked for safety",
 ) -> Decision:
-    """Return a BLOCKED decision with all 11 checks failed."""
+    """Return a BLOCKED decision with every check in CHECK_NAMES failed."""
     checks = tuple(
         CheckResult(check=name, passed=False, reason=reason)
         for name in CHECK_NAMES

@@ -14,6 +14,7 @@ from gateway.app import USER_TOKEN_ENV, create_app
 from integrations.telegram import TelegramNotifier, build_callback_data, verify_callback_data
 from shared.contracts import (
     AUTH_SECRET_ENV,
+    CHECK_NAMES,
     Decision,
     PaymentRequest,
     SandboxTransaction,
@@ -282,7 +283,7 @@ def test_telegram_callbacks_and_network_failure(
     # Verify sendMessage content and <= 64-byte callback_data
     assert sent_calls[0][0] == "sendMessage"
     msg_payload = sent_calls[0][1]
-    assert "All 11 checks passed" in msg_payload["text"]
+    assert f"All {len(CHECK_NAMES)} checks passed" in msg_payload["text"]
     assert "Rs 2,799.00" in msg_payload["text"]
     approve_cb = msg_payload["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
     assert len(approve_cb.encode("utf-8")) <= 64
