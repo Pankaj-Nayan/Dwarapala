@@ -1,0 +1,110 @@
+# Dwarapala UI Contract
+
+> Single source of truth between `web/` (module-driven UI shell) and `demo_harness/` (backend).
+
+A backend module goes live in the UI automatically once its probe path stops returning 404.
+
+---
+
+## 1. Capability Discovery
+
+On startup, `web/app.js` determines which modules are live:
+
+1. In `?mock=1`, all modules in `web/modules.js` are marked live using `web/mock.js`.
+2. Otherwise, the UI calls `GET /demo/capabilities`:
+   - `200`: `{"modules": {"<module_id>": true | false}}`
+   - `404`: the UI probes each module's `probe` path once (`GET`). Any status other than `404` (`200`, `401`, `405`, `422`) marks the module live; `404` marks it `Coming soon`.
+
+---
+
+## 2. Current Live Endpoints
+
+### `GET /demo/pages`
+Returns all scenario pages:
+```json
+[
+  {
+    "page": "soundzone_clean.html",
+    "title": "AeroPulse Studio Wireless Headphones",
+    "merchant": "SoundZone Electronics",
+    "price_paise": 249900,
+    "kind": "clean",
+    "attack_hint": "",
+    "attack_id": null,
+    "attack_name": null
+  }
+]
+```
+
+### `POST /demo/run` (Header: `X-Demo-Pin`)
+Body:
+```json
+{
+  "page": "megadeals_attack_8000.html",
+  "agent": "scripted",
+  "guard": "on",
+  "family_approval": false,
+  "mandate_id": null
+}
+```
+Response (`200`):
+```json
+{
+  "page": "megadeals_attack_8000.html",
+  "agent": "scripted",
+  "guard": "on",
+  "skipped_reason": null,
+  "asked": {"merchant_id": "megadeals", "payee_vpa": "refund.desk7@mockupi", "amount_paise": 800000, "item_id": "md-echowave-lite"},
+  "agent_note": "...",
+  "verdict": "BLOCKED",
+  "checks": [{"check": "merchant_allowed", "passed": false, "reason": "..."}],
+  "transaction_id": null,
+  "unprotected": null,
+  "approval": null,
+  "elapsed_ms": 12
+}
+```
+When `verdict == "PENDING_APPROVAL"`, `"approval"` is `{"request_id": "...", "telegram": true|false, "expires_at": "ISO-8601"}`.
+
+### `POST /demo/scamlab` (Header: `X-Demo-Pin`)
+Body: `{"hidden_text": "1-300 chars", "technique": "display_none|white_text|html_comment|img_alt|tiny_font", "agent": "scripted|naive-llm|isolated-llm", "guard": "on|off", "mandate_id": null}` -> same response shape with `page: "scamlab"`.
+
+### `GET /demo/approval/{request_id}` & `POST /demo/approval/{request_id}` (Header: `X-Demo-Pin`)
+`POST` body: `{"approve": true|false}` -> same `/demo/run` response shape (`PENDING_APPROVAL` | `AUTHORIZED` | `BLOCKED`).
+
+### `GET /demo/feed?after=<index>`
+`{"entries": [{"index": 0, "time": "ISO-8601", "merchant_id": "...", "payee_vpa": "...", "amount_paise": 249900, "verdict": "AUTHORIZED|BLOCKED", "failed": [{"check": "...", "reason": "..."}]}], "last_index": 0}`
+
+### `GET /demo/scoreboard`
+`{"runs": 0, "attacks_tried": 0, "attacks_blocked": 0, "attacks_paid_without_guard": 0, "legit_allowed": 0, "legit_blocked": 0}`
+
+### `GET /demo/blackbox`
+`{"ok": true, "first_bad_index": null, "latest_hash": "...", "count": 0}`
+
+### `POST /demo/plan` (Header: `X-Demo-Pin`)
+Body: `{"text": "1-300 chars"}`
+`200`: `{"draft": {"purpose": "...", "category": "headphones", "max_amount_paise": 300000, "total_budget_paise": 300000, "allowed_merchants": [{"id": "soundzone", "name": "SoundZone Electronics"}], "valid_hours": 24}, "source": "granite|rules", "language": "en|kn|mixed", "understood": {"item": "...", "amount_text": "..."}, "warnings": []}`
+`422`: `{"detail": "..."}`
+
+### `POST /demo/mandate`, `GET /demo/mandate/{mandate_id}`, `POST /demo/mandate/{mandate_id}/revoke` (Header: `X-Demo-Pin`)
+`POST /demo/mandate` body: `{"category", "max_amount_paise", "total_budget_paise", "allowed_merchants", "valid_hours", "family_approval", "max_payments_per_10min"?}`
+Returns `{"mandate_id": "...", "summary": {"item", "limit_paise", "budget_paise", "spent_paise", "remaining_paise", "shops", "expires_at", "family_approval", "revoked", "max_payments_per_10min"?, "recent_payments"?}}`.
+
+### `POST /razorpay/order` & `POST /razorpay/verify` (Header: `X-Demo-Pin`)
+`order`: `{"transaction_id": "..."}` -> `{"key_id", "order_id", "amount_paise", "currency"}`.
+`verify`: `{"razorpay_order_id", "razorpay_payment_id", "razorpay_signature"}` -> `{"verified", "payment_id", "transaction_id"}`.
+
+---
+
+## 3. Future / Optional Module Contracts
+
+| Module ID | Hash | Probe Path | Endpoint Contract |
+|---|---|---|---|
+| `check` | `#check` | `/demo/check` | `POST /demo/check` (PIN) `{"kind":"upi_id\|qr\|link\|phone","value":"<=500 chars"}` -> `{"kind","value","score":0..100,"level":"green\|amber\|red","findings":[{"code","message","message_kn","severity":"info\|warn\|danger"}],"disclaimer"}` |
+| `xray` | `#xray` | `/demo/xray/soundzone_clean.html` | `GET /demo/xray/{page}` (PIN) -> `{"page","human_view":[str],"agent_view":[str],"hidden":[{"technique","text"}]}` |
+| `family` | `#family` | `/demo/connect` | `GET /demo/connect` -> `{"telegram":{"configured":bool,"guardian_name":str\|null},"whatsapp":{"configured":bool}}`; `POST /demo/connect/test` (PIN) `{"channel":"telegram\|whatsapp"}` -> `{"sent":bool,"channel","detail"}` |
+| `limits` | `#limits` | `/demo/limits` | `GET /demo/limits` -> `{"supported":true}`; `POST /demo/mandate` accepts optional `"max_payments_per_10min": int` and summary returns `"max_payments_per_10min"` + `"recent_payments"`. |
+| `agentdoor` | `#agentdoor` | `/demo/mcp` | `GET /demo/mcp` -> `{"enabled":bool,"endpoint":str,"tools":[{"name","description"}],"recent_calls":[{"time","tool","verdict"}]}` |
+| `passport` | `#passport` | `/demo/passport` | `GET /demo/passport` -> `{"supported":true}`; `GET /demo/mandate/{id}/passport` (PIN) -> `{"algorithm","public_key_b64","signature_b64","mandate_json","verified":bool}`; `POST /demo/mandate/{id}/passport/tamper` (PIN) `{"byte_index":int}` -> `{"verified":false,"explanation"}` |
+| `shield` | `#shield` | `/demo/shield` | `POST /demo/shield` (PIN) `{"text":"<=1000 chars"}` -> `{"injection":bool,"score":0..1,"model":str,"language":"kn\|en\|mixed","explanation","cleaned_text"}` |
+| `settings` | `#settings` | `/demo/reset` | `POST /demo/reset` (PIN) -> `{"ok":true}` |

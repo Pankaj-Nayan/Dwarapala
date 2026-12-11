@@ -10,13 +10,20 @@
   <div class="app-shell">
     <header class="top-bar">
       <div class="top-main-row">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">द्वार</span>
+        <a href="landing.html" class="brand brand-link" title="Dwarapala Overview">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="22" viewBox="0 0 96 110" fill="none" stroke="currentColor" stroke-width="6">
+              <path d="M8 106V44C8 22 26 6 48 6s40 16 40 38v62"/>
+              <path d="M22 106V48c0-14 12-26 26-26s26 12 26 26v58"/>
+              <path d="M48 22v84"/>
+              <path d="M2 106h92"/>
+            </svg>
+          </span>
           <div>
-            <h1 class="brand-title">Dwarapala</h1>
+            <h1 class="brand-title">Dwarapala <span class="brand-kn">ದ್ವಾರಪಾಲ</span></h1>
             <p class="brand-sub">AI Payment Security Gateway</p>
           </div>
-        </div>
+        </a>
         <div class="top-actions">
           <span id="mock-badge" class="pill pill-gold hidden">MOCK</span>
           <button id="pin-status-btn" type="button" class="pill pill-muted">PIN</button>
@@ -206,8 +213,8 @@
         <div id="scamlab-result" class="result-slot" aria-live="polite"></div>
       </section>
 
-      <!-- 3. Gate Watch -->
-      <section id="screen-feed" class="screen hidden" aria-labelledby="tab-feed">
+      <!-- 3. Watch (Gate Watch) -->
+      <section id="screen-watch" class="screen hidden" aria-labelledby="tab-watch">
         <div id="feed-scoreboard" class="scoreboard-strip" aria-live="polite">
           Attacks tried 0 · Blocked 0 · Would have been paid without Dwarapala 0
         </div>
@@ -251,6 +258,9 @@
           </div>
         </div>
       </section>
+
+      <!-- 5. Dynamic / More Modules & Coming Soon -->
+      <section id="screen-dynamic" class="screen hidden" aria-live="polite"></section>
     </main>
 
     <!-- Bottom Tab Bar -->
@@ -267,15 +277,26 @@
         <span class="tab-icon" aria-hidden="true">🧪</span>
         <span class="tab-label">Scam Lab</span>
       </button>
-      <button id="tab-feed" type="button" class="tab-btn" data-screen="feed">
+      <button id="tab-watch" type="button" class="tab-btn" data-screen="watch">
         <span class="tab-icon" aria-hidden="true">📡</span>
-        <span class="tab-label">Gate Watch</span>
+        <span class="tab-label">Watch</span>
       </button>
-      <button id="tab-blackbox" type="button" class="tab-btn" data-screen="blackbox">
-        <span class="tab-icon" aria-hidden="true">🔒</span>
-        <span class="tab-label">Black Box</span>
+      <button id="tab-more" type="button" class="tab-btn" data-screen="more">
+        <span class="tab-icon" aria-hidden="true">☰</span>
+        <span class="tab-label">More</span>
       </button>
     </nav>
+  </div>
+
+  <!-- More Modules Sheet -->
+  <div id="more-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2 id="more-sheet-title">All Modules</h2>
+        <button id="more-close-btn" type="button" class="pill pill-muted">Close</button>
+      </div>
+      <div id="more-list" class="more-grid"></div>
+    </div>
   </div>
 
   <!-- One-time PIN Modal -->
@@ -299,6 +320,7 @@
   </div>
 
   <script src="mock.js"></script>
+  <script src="modules.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
