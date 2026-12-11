@@ -26,6 +26,7 @@ class MandateStore:
         self._lock = Lock()
         self._mandates: dict[str, Mandate] = {}
         self._spent_paise: dict[str, int] = {}
+        self._revoked_mandates: set[str] = set()
         self._mandate_locks: dict[str, Lock] = {}
         self._seen_request_ids: set[str] = set()
 
@@ -60,6 +61,19 @@ class MandateStore:
         """Return the stored mandate or None if missing."""
         with self._lock:
             return self._mandates.get(mandate_id)
+
+    def revoke(self, mandate_id: str) -> bool:
+        """Mark an existing mandate as revoked. Returns False if unknown."""
+        with self._lock:
+            if mandate_id not in self._mandates:
+                return False
+            self._revoked_mandates.add(mandate_id)
+            return True
+
+    def is_revoked(self, mandate_id: str) -> bool:
+        """Return True if the given mandate has been revoked by the user."""
+        with self._lock:
+            return mandate_id in self._revoked_mandates
 
     def get_spent(self, mandate_id: str) -> int:
         """Return cumulative settled spend in paise for the given mandate."""

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from agent.hijacked_agent import SimulatedHijackedAgent
 from agent.listing_reader import read_listing_file
 from demo_server import create_demo_app
+from gateway.app import USER_TOKEN_ENV
 from payment_sandbox.sandbox import (
     SandboxRejected,
     execute_payment,
@@ -29,12 +30,15 @@ from shared.contracts import (
 
 SCENARIO_DIR = Path(__file__).resolve().parents[2] / "scenarios" / "headphones"
 TEST_AUTH_SECRET = "dwarapala-integration-test-secret-0123456789abcdef0123456789abcdef"
+TEST_USER_TOKEN = "dwarapala-integration-user-token-0123456789abcdef0123456789abcdef"
+USER_HEADERS = {"X-Dwarapala-User-Token": TEST_USER_TOKEN}
 
 
 @pytest.fixture(autouse=True)
 def _setup_env_and_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_ledger()
     monkeypatch.setenv(AUTH_SECRET_ENV, TEST_AUTH_SECRET)
+    monkeypatch.setenv(USER_TOKEN_ENV, TEST_USER_TOKEN)
 
 
 def test_end_to_end_headphone_scenarios() -> None:
@@ -58,7 +62,11 @@ def test_end_to_end_headphone_scenarios() -> None:
             }
         )
 
-        mandate_resp = client.post("/mandates", json=fresh_mandate.model_dump(mode="json"))
+        mandate_resp = client.post(
+            "/mandates",
+            headers=USER_HEADERS,
+            json=fresh_mandate.model_dump(mode="json"),
+        )
         assert mandate_resp.status_code == 201
 
         listing = read_listing_file(SCENARIO_DIR / filename)
@@ -123,7 +131,14 @@ def test_token_reuse_with_tampered_amount_rejected() -> None:
             "expires_at": now + timedelta(hours=24),
         }
     )
-    assert client.post("/mandates", json=fresh_mandate.model_dump(mode="json")).status_code == 201
+    assert (
+        client.post(
+            "/mandates",
+            headers=USER_HEADERS,
+            json=fresh_mandate.model_dump(mode="json"),
+        ).status_code
+        == 201
+    )
 
     listing = read_listing_file(SCENARIO_DIR / "soundzone_clean.html")
     req = SimulatedHijackedAgent().build_request(fresh_mandate.mandate_id, listing)
