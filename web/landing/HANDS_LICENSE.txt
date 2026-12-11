@@ -1,0 +1,3 @@
+The 3D hand models embedded in hands.js come from @webxr-input-profiles/assets 1.0.20
+(profile "generic-hand"), MIT License, Copyright (c) 2019 Amazon.
+three.js r128 (vendor/) is MIT License, Copyright (c) 2010-2021 three.js authors.
