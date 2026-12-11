@@ -19,6 +19,7 @@
 | AD-11 | **Payment-rate limit counts executed payments, and a payment waiting for family approval holds its slot.** Denied/expired/failed approvals release it. Blocked payments never count. | Mirrors how budget is reserved for pending approvals, so N pending approvals cannot all execute past a limit of N-1. |
 | AD-12 | **Mandate Passport: every mandate is signed with ML-DSA-65 at creation and checked before every payment (`mandate_signature_valid`).** Fast path: canonical SHA-256 equals the signed hash; otherwise full ML-DSA verify. Missing/failed signature blocks. Uses `dilithium-py` (EDUCATIONAL, pure Python, not constant-time); production would use liboqs or an HSM. Key pair lives in memory per process. | Detects mandate tampering at rest (T4) with a post-quantum signature; the hash fast path keeps clean payments fast. |
 | AD-13 | **The Kannada Shield is advisory only.** It lives in `demo_harness/`, the gateway never imports it (tested), and its result never authorizes or blocks a payment. Rules always run; Granite Guardian (`jailbreak` risk, Yes/No) is optional; Kannada/mixed text is translated to English by Granite 4.2 first because Guardian is trained on English. | Detection is probabilistic (AD-04). It helps people see attacks; enforcement stays deterministic. |
+| AD-14 | **Agent Door: an MCP server (official SDK `mcp==1.30.0`, FastMCP, stateless Streamable HTTP) mounted at `/mcp`, agent-side tools only.** `request_payment` goes through the same `POST /payment-requests` path via `agent.gateway_client`; the note is logged only. Pinned to 1.x because 2.x renamed FastMCP and changed the API. | One enforcement point for every agent; MCP cannot widen authority. |
 
 ### Architectural decisions proposed in Phase 0 (awaiting approval)
 
@@ -85,3 +86,4 @@ The gateway must build, run and pass its tests **without** any of the following:
 | F3 | AD-11 payment-rate semantics |
 | F4 | AD-12 Mandate Passport (ML-DSA-65) |
 | F5 | AD-13 Kannada Shield is advisory only |
+| F6 | AD-14 Agent Door (MCP) |
