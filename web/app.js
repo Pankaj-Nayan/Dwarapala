@@ -2716,6 +2716,9 @@
         "Built for VVCE Hackshetra 3.0 (FinTech & Cybersecurity) with IBM Granite. Payments are simulated in a sandbox; Razorpay runs in test mode only."
       )
     );
+    about.appendChild(el("h4", "", "Credits"));
+    about.appendChild(el("p", "muted", "The v1.1 admin screens (Watch, Scam Lab, QR, Black Box cases, limits, system status) follow the layout and UX of UPI Shield by Anjan (github.com/codexanjan/upishield). Layouts were reproduced in vanilla JS/CSS; no code or data was copied."));
+    about.appendChild(el("p", "muted", "Fonts: IBM Plex and Noto Sans Kannada (SIL Open Font License). Map: Leaflet (BSD-2), tiles by Esri and OpenStreetMap contributors. Dwarapala is MIT licensed."));
     var landingLink = el("a", "pill pill-gold", "Open Landing Overview");
     landingLink.href = "landing.html";
     about.appendChild(landingLink);

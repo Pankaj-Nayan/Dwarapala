@@ -33,3 +33,6 @@ Thumbs.db
 # Admin data (v1.1 sqlite, never commit)
 data/
 *.sqlite3
+
+# local secret files (never commit)
+*-keys.env

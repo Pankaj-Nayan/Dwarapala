@@ -49,4 +49,4 @@ Active branch: `cc/v11-scamlab-check` at HEAD `5de1631` (uncommitted v1.1 work p
 
 - Live Ollama tests (`RUN_OLLAMA_TESTS=1`) were not executed in this environment (skipped in pytest; Ollama not exercised live).
 - Changes remain uncommitted on `cc/v11-scamlab-check` per handover git-safety rules until reviewed/committed by the user.
-- See `docs/IMPLEMENTATION_ROADMAP.md` and `DWARAPALA_IMPLEMENTATION_PLAN.md` for full completion matrix.
+- See `docs/IMPLEMENTATION_ROADMAP.md` and `docs/dev-notes/DWARAPALA_IMPLEMENTATION_PLAN.md` for full completion matrix.

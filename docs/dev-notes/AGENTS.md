@@ -1,6 +1,6 @@
 # Dwarapala continuation
 
-Read CLAUDE.md, docs/UI_CONTRACT.md and DWARAPALA_PROGRESS.md before implementation.
+Read CLAUDE.md, docs/UI_CONTRACT.md and docs/dev-notes/DWARAPALA_PROGRESS.md before implementation.
 The master v1.1 scope keeps the existing 14 navigation modules and default views.
 Preserve the deterministic gateway checks, consent, mandates and agent isolation.
 Extend existing services. Trace references before replacing code or deleting files.
