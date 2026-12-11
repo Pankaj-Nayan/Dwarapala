@@ -4,7 +4,6 @@
   var PIN_STORAGE_KEY = "dwarapala_demo_pin";
   var params = new URLSearchParams(window.location.search);
   var isMock = params.get("mock") === "1" && Boolean(window.DWARAPALA_MOCK);
-  var apiOverride = params.get("api");
 
   var state = {
     selectedPage: null,
@@ -59,9 +58,6 @@
   }
 
   function buildUrl(path) {
-    if (apiOverride) {
-      return apiOverride.replace(/\/$/, "") + path;
-    }
     return ".." + path;
   }
 
@@ -239,6 +235,9 @@
     }
 
     container.appendChild(card);
+    if (typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
   }
 
   function renderErrorCard(container, message) {
@@ -247,6 +246,9 @@
     card.appendChild(el("span", "result-badge badge-blocked", "ERROR"));
     card.appendChild(el("p", "result-headline", message));
     container.appendChild(card);
+    if (typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
   }
 
   function renderLoadingCard(container, agent) {
@@ -328,6 +330,17 @@
     });
   }
 
+  function formatFeedTime(rawTime) {
+    if (!rawTime) {
+      return "";
+    }
+    var parsed = new Date(rawTime);
+    if (!isNaN(parsed.getTime())) {
+      return parsed.toLocaleTimeString();
+    }
+    return String(rawTime);
+  }
+
   function renderFeed() {
     var list = document.getElementById("feed-list");
     clearNode(list);
@@ -343,7 +356,7 @@
 
       var top = el("div", "feed-top");
       top.appendChild(el("span", "", "#" + entry.index + " • " + entry.verdict));
-      top.appendChild(el("span", "muted", entry.time || ""));
+      top.appendChild(el("span", "muted", formatFeedTime(entry.time)));
 
       var sub = el(
         "div",
@@ -460,9 +473,11 @@
 
     setupSegmented("shop-agent-picker", function (agent) {
       state.shopAgent = agent;
+      document.getElementById("shop-agent-hint").classList.toggle("hidden", agent === "scripted");
     });
     setupSegmented("scam-agent-picker", function (agent) {
       state.scamAgent = agent;
+      document.getElementById("scam-agent-hint").classList.toggle("hidden", agent === "scripted");
     });
     setupGuardSwitch("shop-guard-switch", "shop-guard-label", true, function (on) {
       state.shopGuard = on;

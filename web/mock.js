@@ -52,7 +52,7 @@
   var feedEntries = [
     {
       index: 0,
-      time: new Date().toLocaleTimeString(),
+      time: new Date().toISOString(),
       merchant_id: "soundzone",
       payee_vpa: "soundzone@mockupi",
       amount_paise: 249900,
@@ -75,7 +75,7 @@
     var nextIndex = feedEntries.length;
     feedEntries.push({
       index: nextIndex,
-      time: new Date().toLocaleTimeString(),
+      time: new Date().toISOString(),
       merchant_id: merchantId,
       payee_vpa: payeeVpa,
       amount_paise: amountPaise,
