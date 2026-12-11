@@ -33,7 +33,8 @@ Both are optional: without Ollama, the scripted agent, the rules planner and the
 |---|---|
 | Phone app | Plain HTML/CSS/JavaScript (`web/`), no framework, no build step; module-driven via `/demo/capabilities`; `?mock=1` offline mode |
 | Landing page | Three.js, vendored with GLTFLoader (`web/landing/vendor/`, MIT licence); no CDN |
-| Only CDN | Razorpay `checkout.js` (test mode) |
+| Watch map | Leaflet 1.9.4, vendored (`web/vendor/leaflet/`, BSD-2-Clause licence); tiles from Esri World Dark Gray Base and OpenStreetMap (no key), offline SVG fallback |
+| Only CDN | Razorpay `checkout.js` (test mode). Map tiles are images, not scripts (AD-16) |
 | Phone access | `cloudflared tunnel --url http://127.0.0.1:8001` |
 
 ## 4. Optional integrations
