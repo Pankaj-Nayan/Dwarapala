@@ -17,6 +17,11 @@
         </div>
       </div>
       <div class="top-actions">
+        <div id="lang-picker" class="lang-picker" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="kn">ಕನ್ನಡ</button>
+          <button type="button" class="lang-btn" data-lang="both">Both</button>
+        </div>
         <span id="mock-badge" class="pill pill-gold hidden">MOCK</span>
         <button id="pin-status-btn" type="button" class="pill pill-muted">PIN</button>
       </div>
@@ -25,6 +30,9 @@
     <main class="main-content">
       <!-- 1. Shop Safe -->
       <section id="screen-shop" class="screen active" aria-labelledby="tab-shop">
+        <div id="shop-scoreboard" class="scoreboard-strip" aria-live="polite">
+          Attacks tried 0 · Blocked 0 · Would have been paid without Dwarapala 0
+        </div>
         <div class="section-head">
           <h2>Shop Safe</h2>
           <p class="muted">Pick a product listing, choose an agent, and toggle Dwarapala Guard.</p>
@@ -162,6 +170,9 @@
 
       <!-- 3. Gate Watch -->
       <section id="screen-feed" class="screen hidden" aria-labelledby="tab-feed">
+        <div id="feed-scoreboard" class="scoreboard-strip" aria-live="polite">
+          Attacks tried 0 · Blocked 0 · Would have been paid without Dwarapala 0
+        </div>
         <div class="section-head row-between">
           <div>
             <h2>Gate Watch</h2>
