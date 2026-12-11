@@ -32,8 +32,41 @@
     </header>
 
     <main class="main-content">
+      <!-- 0. Ask (Shopping Chat & Mandate) -->
+      <section id="screen-ask" class="screen active" aria-labelledby="tab-ask">
+        <div class="section-head">
+          <h2 id="ask-heading">Ask</h2>
+          <p id="ask-sub" class="muted">Tell Dwarapala what you want to buy and your price limit.</p>
+        </div>
+
+        <div id="ask-chips" class="chip-row" aria-label="Example prompts">
+          <button type="button" class="chip-btn" data-prompt="Headphones under Rs 3,000">Headphones under Rs 3,000</button>
+          <button type="button" class="chip-btn" data-prompt="ನನಗೆ 3000 ರೂಪಾಯಿ ಒಳಗೆ headphones ಬೇಕು">ನನಗೆ 3000 ರೂಪಾಯಿ ಒಳಗೆ headphones ಬೇಕು</button>
+          <button type="button" class="chip-btn" data-prompt="nange 3 saavira olage headphones beku">nange 3 saavira olage headphones beku</button>
+        </div>
+
+        <div id="ask-chat" class="chat-thread" aria-live="polite"></div>
+
+        <form id="ask-form" class="chat-input-row">
+          <input
+            id="ask-input"
+            type="text"
+            class="text-input"
+            maxlength="300"
+            placeholder="e.g. Headphones under Rs 3,000"
+            autocomplete="off"
+          />
+          <button id="ask-mic-btn" type="button" class="mic-btn hidden" aria-label="Voice input">🎤</button>
+          <button id="ask-send-btn" type="submit" class="primary-btn send-btn">Send</button>
+        </form>
+
+        <div id="ask-draft-card" class="control-panel hidden"></div>
+        <div id="ask-locked-card" class="control-panel locked-card hidden"></div>
+      </section>
+
       <!-- 1. Shop Safe -->
-      <section id="screen-shop" class="screen active" aria-labelledby="tab-shop">
+      <section id="screen-shop" class="screen hidden" aria-labelledby="tab-shop">
+        <div id="shop-mandate-banner" class="mandate-banner hidden"></div>
         <div id="shop-scoreboard" class="scoreboard-strip" aria-live="polite">
           Attacks tried 0 · Blocked 0 · Would have been paid without Dwarapala 0
         </div>
@@ -94,6 +127,7 @@
 
       <!-- 2. Scam Lab -->
       <section id="screen-scamlab" class="screen hidden" aria-labelledby="tab-scamlab">
+        <div id="scam-mandate-banner" class="mandate-banner hidden"></div>
         <div class="section-head">
           <h2>Scam Lab</h2>
           <p class="muted">Hide your own prompt injection in a listing and test if Dwarapala stops it.</p>
@@ -221,7 +255,11 @@
 
     <!-- Bottom Tab Bar -->
     <nav class="tab-bar" aria-label="Main navigation">
-      <button id="tab-shop" type="button" class="tab-btn active" data-screen="shop">
+      <button id="tab-ask" type="button" class="tab-btn active" data-screen="ask">
+        <span class="tab-icon" aria-hidden="true">💬</span>
+        <span id="tab-ask-label" class="tab-label">Ask</span>
+      </button>
+      <button id="tab-shop" type="button" class="tab-btn" data-screen="shop">
         <span class="tab-icon" aria-hidden="true">🛒</span>
         <span class="tab-label">Shop Safe</span>
       </button>
