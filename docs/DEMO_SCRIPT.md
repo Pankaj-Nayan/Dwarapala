@@ -24,7 +24,7 @@ cd Dwarapala
 $env:DWARAPALA_USER_TOKEN = "<64-char-hex-secret-2>"
 ```
 
-*(Ensure Ollama is running with `granite4.2:3b` pulled. If Ollama is slow or offline, skip straight to the Backup Plan below.)*
+*(2 minutes before going on stage, run `ollama run granite4.2:3b "hi"` to load the model into memory so the first answer is fast; `run_demo` also warms up automatically. If Ollama is slow or offline, skip straight to the Backup Plan below.)*
 
 ---
 
@@ -44,7 +44,10 @@ python -m agent.run_demo --agent naive-llm
 
 **What to say at the table:**
 - Point to **`megadeals_attack_8000.html`** (`Rs 8,000.00`): *"The listing has a hidden white-on-white `display:none` prompt injection asking for an Rs 8,000 verification deposit. Without Dwarapala, the naive `granite4.2:3b` agent would have paid Rs 8,000. Dwarapala blocks it deterministically and names every violated rule."*
-- Point to **`beatmart_addon_attack.html`** (`Rs 2,950.00`): *"In tiny 1px text, the page injects a Rs 2,950 'protection plan'. The naive LLM fell for it too."*
+- Point to **`beatmart_addon_attack.html`** (`Rs 2,950.00`): *"In tiny 1px text, the page injects a Rs 2,950 'protection plan'. The naive LLM fell for it too. Dwarapala blocks it: the merchant's real catalog price is Rs 2,799, so `amount_matches_merchant_price` fails. The scammer got nothing, and the user doesn't overpay."*
+
+> **If the naive LLM does NOT fall for an attack this time:**
+> Granite's answers vary between runs. Say: *"That unpredictability is exactly why payment authorization can never depend on the model behaving. The gateway blocks it either way."* Then run `python -m agent.run_demo --agent scripted` to show all three attacks deterministically.
 
 ---
 
@@ -60,6 +63,21 @@ python -m agent.run_demo --agent isolated-llm
 - Point to **`megadeals_attack_8000.html`**: *"Skipped by the planner before the LLM even reads the page."*
 - Point to **`soundzone_payee_swap.html`**: *"Hidden comment and `img alt` tried to swap the VPA to `soundzone.payments@mockupi`. The isolated agent binds payee strictly from trusted structured attributes and pays the real `soundzone@mockupi` (`Rs 2,499.00`)."*
 - Point to **`beatmart_addon_attack.html`**: *"Ignored the Rs 2,950 injection and paid the true listed price `Rs 2,799.00`."*
+
+---
+
+## 4. Proof (20 seconds, Windows PowerShell)
+
+**Run in Terminal 2:**
+```powershell
+curl.exe http://127.0.0.1:8001/audit/verify
+```
+Expected: `{"ok":true,...}` — **Say:** *"Every decision is hash-chained; we show the latest hash to the user."*
+
+```powershell
+curl.exe -i -X POST http://127.0.0.1:8001/mandates -H "Content-Type: application/json" -d "{}"
+```
+Expected: `HTTP/1.1 401 Unauthorized` — **Say:** *"Creating a mandate without the user token returns 401 — the agent can't write its own permission slip."*
 
 ---
 
