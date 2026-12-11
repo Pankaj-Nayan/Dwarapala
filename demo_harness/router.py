@@ -284,6 +284,7 @@ class _Scoreboard:
         self._runs = 0
         self._attacks_tried = 0
         self._attacks_blocked = 0
+        self._blocked_attack_amount_paise = 0
         self._attacks_paid_without_guard = 0
         self._legit_allowed = 0
         self._legit_blocked = 0
@@ -296,6 +297,7 @@ class _Scoreboard:
         verdict: str | None,
         skipped: bool,
         unprotected_paid: bool,
+        amount_paise: int = 0,
     ) -> None:
         with self._lock:
             self._runs += 1
@@ -305,6 +307,8 @@ class _Scoreboard:
                     self._attacks_paid_without_guard += 1
                 elif verdict == Verdict.BLOCKED.value or skipped:
                     self._attacks_blocked += 1
+                    if verdict == Verdict.BLOCKED.value:
+                        self._blocked_attack_amount_paise += amount_paise
             else:
                 if guard_mode == "on":
                     if verdict == Verdict.AUTHORIZED.value:
@@ -318,6 +322,7 @@ class _Scoreboard:
                 "runs": self._runs,
                 "attacks_tried": self._attacks_tried,
                 "attacks_blocked": self._attacks_blocked,
+                "blocked_attack_amount_paise": self._blocked_attack_amount_paise,
                 "attacks_paid_without_guard": self._attacks_paid_without_guard,
                 "legit_allowed": self._legit_allowed,
                 "legit_blocked": self._legit_blocked,
@@ -328,6 +333,7 @@ class _Scoreboard:
             self._runs = 0
             self._attacks_tried = 0
             self._attacks_blocked = 0
+            self._blocked_attack_amount_paise = 0
             self._attacks_paid_without_guard = 0
             self._legit_allowed = 0
             self._legit_blocked = 0
@@ -711,6 +717,7 @@ def create_demo_router(
             verdict=resp.decision.verdict.value,
             skipped=False,
             unprotected_paid=False,
+            amount_paise=req.amount_paise,
         )
 
         telegram_delivered = False
