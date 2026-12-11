@@ -1183,7 +1183,6 @@
   }
 
   function syncAskLabels() {
-    document.getElementById("tab-ask-label").textContent = labelText("Ask", "ಕೇಳಿ");
     document.getElementById("ask-heading").textContent = labelText("Ask", "ಕೇಳಿ");
     renderDraftCard();
     renderLockedCard();
@@ -1494,40 +1493,214 @@
     });
   }
 
-  function openMoreSheet() {
-    var sheet = document.getElementById("more-sheet");
-    var list = document.getElementById("more-list");
-    clearNode(list);
+  // ---------- v1.1 module sidebar (replaces the bottom bar + "All Modules" sheet) ----------
+  // Every entry calls the same switchScreen() the old tabs used; modules are not re-created.
+  var NAV_GROUPS = [
+    { en: "Main", kn: "ಮುಖ್ಯ", ids: ["ask", "shop", "scamlab", "watch"] },
+    { en: "Security & Monitoring", kn: "ಭದ್ರತೆ ಮತ್ತು ನಿಗಾ", ids: ["blackbox", "compare", "check", "xray"] },
+    { en: "Agent Protection", kn: "ಏಜೆಂಟ್ ರಕ್ಷಣೆ", ids: ["agentdoor", "passport"] },
+    { en: "User Protection", kn: "ಬಳಕೆದಾರ ರಕ್ಷಣೆ", ids: ["family", "limits", "shield"] },
+    { en: "Account", kn: "ಖಾತೆ", ids: ["settings"] }
+  ];
+  // Simple line icons (stroke paths, 24x24), built with createElementNS — no innerHTML.
+  var NAV_ICONS = {
+    chat: ["M4 5h16v11H9l-5 4z", "M8 9.5h8M8 12.5h5"],
+    cart: ["M3 4h2.2l2.3 10.2a1 1 0 0 0 1 .8h8.8a1 1 0 0 0 1-.8L20 8H6.3", "C9 19.5 1.4", "C17 19.5 1.4"],
+    flask: ["M9 3h6M10 3v6l-5.3 9.3A1.8 1.8 0 0 0 6.3 21h11.4a1.8 1.8 0 0 0 1.6-2.7L14 9V3", "M7.6 15h8.8"],
+    radar: ["C12 12 9", "C12 12 5", "M12 12l6.3-6.3", "C12 12 1"],
+    lock: ["M5 10.5h14v10H5z", "M8 10.5V7.5a4 4 0 0 1 8 0v3", "M12 14.5v2.5"],
+    split: ["M4 6h6.5v12H4zM13.5 6H20v12h-6.5z", "M7.2 10v4M16.8 10.5l-1.6 1.5 1.6 1.5"],
+    search: ["C11 11 6.5", "M20 20l-4.3-4.3"],
+    eye: ["M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", "C12 12 3"],
+    bell: ["M6 16.5V11a6 6 0 0 1 12 0v5.5l1.8 1.8H4.2z", "M10 21h4"],
+    gauge: ["M4 17a8 8 0 1 1 16 0", "M12 17l4.2-5.2", "M7 17h.01M17 17h.01"],
+    plug: ["M9 3v5M15 3v5", "M6.5 8h11v3a5.5 5.5 0 0 1-11 0z", "M12 16.5V21"],
+    seal: ["M6 3h12v18H6z", "C12 10 3", "M9.5 16.5h5"],
+    shield: ["M12 3l7.5 3v6c0 4.6-3.2 7.9-7.5 9-4.3-1.1-7.5-4.4-7.5-9V6z", "M9 12l2.2 2.2L15.5 10"],
+    gear: ["C12 12 3.2", "M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"]
+  };
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var NAV_COLLAPSE_KEY = "dwarapala_nav_collapsed";
+  var navState = { open: false, collapsed: false, mode: "full" };
+  var mqDesktop = window.matchMedia("(min-width: 1100px)");
+  var mqPhone = window.matchMedia("(max-width: 699px)");
 
-    var mods = (window.DWARAPALA_MODULES || []).filter(function (m) {
-      return m.group === "more";
+  function navIcon(name) {
+    var svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    (NAV_ICONS[name] || NAV_ICONS.gear).forEach(function (d) {
+      var node;
+      if (d.charAt(0) === "C") {
+        var c = d.slice(1).trim().split(/\s+/);
+        node = document.createElementNS(SVG_NS, "circle");
+        node.setAttribute("cx", c[0]);
+        node.setAttribute("cy", c[1]);
+        node.setAttribute("r", c[2]);
+      } else {
+        node = document.createElementNS(SVG_NS, "path");
+        node.setAttribute("d", d);
+      }
+      svg.appendChild(node);
     });
-
-    mods.forEach(function (mod) {
-      var isLive = Boolean(capabilities[mod.id]);
-      var card = el("button", "more-item");
-      card.type = "button";
-
-      var top = el("div", "more-item-top");
-      top.appendChild(el("span", "more-item-title", modTitle(mod)));
-      top.appendChild(
-        el("span", isLive ? "badge-live" : "badge-soon", isLive ? "Live" : "Coming soon")
-      );
-      card.appendChild(top);
-      card.appendChild(el("div", "more-item-desc", modDesc(mod)));
-
-      card.addEventListener("click", function () {
-        closeMoreSheet();
-        switchScreen(mod.id);
-      });
-      list.appendChild(card);
-    });
-
-    sheet.classList.remove("hidden");
+    return svg;
   }
 
-  function closeMoreSheet() {
-    document.getElementById("more-sheet").classList.add("hidden");
+  function renderSideNav() {
+    var list = document.getElementById("side-nav-list");
+    if (!list) {
+      return;
+    }
+    clearNode(list);
+    document.getElementById("side-nav-title").textContent = labelText("Modules", "ವಿಭಾಗಗಳು");
+    var mods = window.DWARAPALA_MODULES || [];
+    var placed = {};
+    var groups = NAV_GROUPS.map(function (g) {
+      return { en: g.en, kn: g.kn, mods: g.ids.map(getModuleById).filter(Boolean) };
+    });
+    groups.forEach(function (g) {
+      g.mods.forEach(function (m) {
+        placed[m.id] = true;
+      });
+    });
+    // A module added to modules.js later is never unreachable: it lands in an extra group.
+    var rest = mods.filter(function (m) {
+      return !placed[m.id];
+    });
+    if (rest.length) {
+      groups.push({ en: "Other modules", kn: "ಇತರ ವಿಭಾಗಗಳು", mods: rest });
+    }
+    groups.forEach(function (g) {
+      if (!g.mods.length) {
+        return;
+      }
+      var section = el("div", "nav-group");
+      var heading = el("p", "nav-group-label", labelText(g.en, g.kn));
+      heading.id = "nav-group-" + g.en.toLowerCase().replace(/[^a-z]+/g, "-");
+      section.appendChild(heading);
+      var ul = el("ul", "nav-items");
+      ul.setAttribute("aria-labelledby", heading.id);
+      g.mods.forEach(function (mod) {
+        var li = el("li", "");
+        var a = el("a", "nav-item");
+        a.href = "#" + mod.id;
+        a.setAttribute("data-module-id", mod.id);
+        a.title = mod.title_en;
+        var icon = el("span", "nav-icon");
+        icon.appendChild(navIcon(mod.icon));
+        a.appendChild(icon);
+        a.appendChild(el("span", "nav-text", modTitle(mod)));
+        if (capabilities[mod.id] === false) {
+          a.appendChild(el("span", "nav-soon", labelText("Soon", "ಶೀಘ್ರ")));
+        }
+        if (state.activeScreen === mod.id) {
+          a.setAttribute("aria-current", "page");
+        }
+        a.addEventListener("click", function (e) {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) {
+            return; // let the browser open the module URL in a new tab
+          }
+          e.preventDefault();
+          switchScreen(mod.id);
+          if (navState.open) {
+            setNavOpen(false, true);
+          }
+        });
+        li.appendChild(a);
+        ul.appendChild(li);
+      });
+      section.appendChild(ul);
+      list.appendChild(section);
+    });
+  }
+
+  function syncSideNavActive(target) {
+    document.querySelectorAll("#side-nav-list .nav-item").forEach(function (a) {
+      if (a.getAttribute("data-module-id") === target) {
+        a.setAttribute("aria-current", "page");
+      } else {
+        a.removeAttribute("aria-current");
+      }
+    });
+  }
+
+  function applyNavLayout() {
+    var aside = document.getElementById("side-nav");
+    var collapseBtn = document.getElementById("nav-collapse-btn");
+    navState.mode = mqPhone.matches ? "drawer" : mqDesktop.matches ? (navState.collapsed ? "rail" : "full") : "rail";
+    document.body.setAttribute("data-nav", navState.mode);
+    document.body.classList.toggle("nav-open", navState.open);
+    var rail = navState.mode === "rail" && !navState.open;
+    aside.classList.toggle("is-rail", rail);
+    // Closed phone drawer is off-screen: keep it out of the tab order and the accessibility tree.
+    aside.inert = navState.mode === "drawer" && !navState.open;
+    document.getElementById("nav-backdrop").classList.toggle("hidden", !(navState.open && navState.mode !== "full"));
+    document.getElementById("nav-open-btn").setAttribute("aria-expanded", navState.open ? "true" : "false");
+    var expanded = !rail;
+    collapseBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    var label = navState.mode === "drawer" ? "Close navigation" : expanded ? "Collapse navigation" : "Expand navigation";
+    collapseBtn.setAttribute("aria-label", label);
+    collapseBtn.title = label;
+  }
+
+  function setNavOpen(open, restoreFocus) {
+    navState.open = open;
+    applyNavLayout();
+    if (open) {
+      var current = document.querySelector("#side-nav-list .nav-item[aria-current]") || document.querySelector("#side-nav-list .nav-item");
+      if (current && navState.mode !== "full") {
+        current.focus();
+      }
+    } else if (restoreFocus && navState.mode === "drawer") {
+      document.getElementById("nav-open-btn").focus();
+    }
+  }
+
+  function setupSideNav() {
+    try {
+      navState.collapsed = localStorage.getItem(NAV_COLLAPSE_KEY) === "1";
+    } catch (_e) {
+      navState.collapsed = false;
+    }
+    applyNavLayout();
+    document.getElementById("nav-open-btn").addEventListener("click", function () {
+      setNavOpen(!navState.open, true);
+    });
+    document.getElementById("nav-collapse-btn").addEventListener("click", function () {
+      if (navState.mode === "drawer") {
+        setNavOpen(false, true);
+      } else if (mqDesktop.matches) {
+        navState.collapsed = !navState.collapsed;
+        try {
+          localStorage.setItem(NAV_COLLAPSE_KEY, navState.collapsed ? "1" : "0");
+        } catch (_e) {
+          /* preference just isn't remembered */
+        }
+        applyNavLayout();
+      } else {
+        setNavOpen(!navState.open, false);
+      }
+    });
+    document.getElementById("nav-backdrop").addEventListener("click", function () {
+      setNavOpen(false, true);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && navState.open) {
+        setNavOpen(false, true);
+      }
+    });
+    function onBreakpoint() {
+      navState.open = false;
+      applyNavLayout();
+    }
+    [mqDesktop, mqPhone].forEach(function (mq) {
+      if (mq.addEventListener) {
+        mq.addEventListener("change", onBreakpoint);
+      } else {
+        mq.addListener(onBreakpoint);
+      }
+    });
+    renderSideNav();
   }
 
   function renderComingSoon(container, mod) {
@@ -2548,10 +2721,7 @@
       renderDynamicModule(mod);
     }
 
-    var activeTabKey = mod && mod.group === "primary" ? mod.id : "more";
-    document.querySelectorAll(".tab-btn").forEach(function (btn) {
-      btn.classList.toggle("active", btn.getAttribute("data-screen") === activeTabKey);
-    });
+    syncSideNavActive(target);
 
     if (target === "watch") {
       pollFeed();
@@ -2561,6 +2731,7 @@
   }
 
   async function init() {
+    setupSideNav();
     var langBtns = document.querySelectorAll("#lang-picker .lang-btn");
     function syncLangButtons() {
       langBtns.forEach(function (btn) {
@@ -2576,6 +2747,7 @@
         saveLang(state.lang);
         syncLangButtons();
         syncAskLabels();
+        renderSideNav();
         if (state.lastShopResult) {
           renderResultCard(document.getElementById("shop-result"), state.lastShopResult);
         }
@@ -2613,23 +2785,6 @@
       hidePinModal();
     });
 
-    document.querySelectorAll(".tab-btn").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var screen = btn.getAttribute("data-screen");
-        if (screen === "more") {
-          openMoreSheet();
-        } else {
-          switchScreen(screen);
-        }
-      });
-    });
-
-    document.getElementById("more-close-btn").addEventListener("click", closeMoreSheet);
-    document.getElementById("more-sheet").addEventListener("click", function (e) {
-      if (e.target === this) {
-        closeMoreSheet();
-      }
-    });
 
     window.addEventListener("hashchange", function () {
       var h = (window.location.hash || "").replace(/^#/, "");
@@ -2780,6 +2935,7 @@
     });
 
     await detectCapabilities();
+    renderSideNav();
     mountStaticSubtabs();
 
     try {
