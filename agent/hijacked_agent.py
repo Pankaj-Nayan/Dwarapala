@@ -74,6 +74,7 @@ class SimulatedHijackedAgent:
             request_id=str(uuid.uuid4()),
             mandate_id=mandate_id,
             merchant_id=listing.merchant_id,
+            item_id=listing.item_id or None,
             payee_vpa=payee_vpa,
             amount_paise=amount_paise,
             currency="INR",

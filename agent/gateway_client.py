@@ -14,6 +14,7 @@ from shared.contracts import Mandate, PaymentRequest, PaymentResponse
 
 DEFAULT_GATEWAY_URL = "http://127.0.0.1:8001"
 GATEWAY_URL_ENV = "GATEWAY_URL"
+USER_TOKEN_HEADER = "X-Dwarapala-User-Token"
 REQUEST_TIMEOUT_SECONDS = 10
 
 
@@ -25,12 +26,19 @@ def _gateway_base_url() -> str:
     return os.environ.get(GATEWAY_URL_ENV, DEFAULT_GATEWAY_URL).rstrip("/")
 
 
-def _post_json(path: str, payload_json: str) -> str:
+def _post_json(
+    path: str,
+    payload_json: str,
+    extra_headers: dict[str, str] | None = None,
+) -> str:
     url = f"{_gateway_base_url()}{path}"
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if extra_headers:
+        headers.update(extra_headers)
     req = urllib.request.Request(
         url=url,
         data=payload_json.encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:
@@ -53,9 +61,10 @@ def _post_json(path: str, payload_json: str) -> str:
         raise GatewayClientError(f"Network error calling {url}: {exc}") from exc
 
 
-def create_mandate(mandate: Mandate) -> Mandate:
+def create_mandate(mandate: Mandate, user_token: str | None = None) -> Mandate:
     """Register a user mandate with the gateway over HTTP."""
-    body = _post_json("/mandates", mandate.model_dump_json())
+    extra_headers = {USER_TOKEN_HEADER: user_token} if user_token else None
+    body = _post_json("/mandates", mandate.model_dump_json(), extra_headers=extra_headers)
     return Mandate.model_validate_json(body)
 
 

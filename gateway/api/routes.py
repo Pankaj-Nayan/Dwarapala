@@ -148,7 +148,7 @@ def build_router(
 
             try:
                 facts = merchant_validation.validate_payee(
-                    request.merchant_id, request.payee_vpa
+                    request.merchant_id, request.payee_vpa, item_id=request.item_id
                 )
                 decision = policy.evaluate(
                     request,
