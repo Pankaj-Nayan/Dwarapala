@@ -486,6 +486,104 @@
     card.appendChild(box);
   }
 
+  // ---------- v1.1 "Why was this blocked?" (server field `explanation`; all text via textContent) ----------
+  var WHY_HIGHLIGHT = /([A-Za-z0-9._-]+@[A-Za-z0-9._-]+|(?:Rs\.?|₹|INR)\s?[0-9][0-9,]*(?:\.[0-9]+)?)/g;
+
+  function highlightedText(text) {
+    var q = el("blockquote", "why-text");
+    var last = 0;
+    String(text).replace(WHY_HIGHLIGHT, function (m, _g, offset) {
+      if (offset > last) {
+        q.appendChild(document.createTextNode(text.slice(last, offset)));
+      }
+      q.appendChild(el("mark", "why-mark", m));
+      last = offset + m.length;
+      return m;
+    });
+    if (last < text.length) {
+      q.appendChild(document.createTextNode(text.slice(last)));
+    }
+    return q;
+  }
+
+  function openXrayFor(page) {
+    state.xrayPage = page;
+    if (window.DWARAPALA_WATCH && window.DWARAPALA_WATCH.closeDrawer) {
+      window.DWARAPALA_WATCH.closeDrawer();
+    }
+    switchScreen("xray");
+  }
+
+  function renderWhyBlocked(ex) {
+    var pending = ex.verdict === "PENDING_APPROVAL";
+    var box = el("section", "why-panel" + (pending ? " why-pending" : ""));
+    box.appendChild(el("h4", "why-title", pending ? "Why is this waiting?" : "Why was this blocked?"));
+    box.appendChild(el("p", "why-title-kn", pending ? "ಇದು ಏಕೆ ಕಾಯುತ್ತಿದೆ?" : "ಇದನ್ನು ಏಕೆ ತಡೆಯಲಾಯಿತು?"));
+    var verdict = el("p", "why-verdict");
+    verdict.appendChild(el("span", "why-verdict-label", pending ? "PENDING APPROVAL" : "BLOCKED"));
+    verdict.appendChild(el("span", "why-amount", pending
+      ? formatInr(ex.held_paise) + " held for family approval"
+      : formatInr(ex.saved_paise) + " saved"));
+    verdict.appendChild(el("span", "why-amount-kn", pending
+      ? formatInr(ex.held_paise) + " ಕುಟುಂಬದ ಅನುಮತಿಗೆ ಕಾಯುತ್ತಿದೆ"
+      : formatInr(ex.saved_paise) + " ಉಳಿಸಲಾಗಿದೆ"));
+    box.appendChild(verdict);
+
+    if ((ex.failed || []).length) {
+      var ol = el("ol", "why-reasons");
+      ex.failed.forEach(function (f) {
+        var li = el("li", "");
+        li.appendChild(el("span", "why-en", f.en));
+        var kn = el("span", "why-kn", f.kn);
+        kn.lang = "kn";
+        li.appendChild(kn);
+        if (f.expected || f.requested) {
+          var vs = el("span", "why-vs");
+          if (f.expected) {
+            vs.appendChild(el("span", "why-vs-label", "Expected"));
+            vs.appendChild(el("span", "why-vs-val mono", f.expected));
+          }
+          if (f.requested) {
+            vs.appendChild(el("span", "why-vs-label", "Agent tried"));
+            vs.appendChild(el("span", "why-vs-val why-vs-bad mono", f.requested));
+          }
+          li.appendChild(vs);
+        }
+        li.appendChild(el("span", "why-check mono", f.check));
+        ol.appendChild(li);
+      });
+      box.appendChild(ol);
+    }
+
+    box.appendChild(el("h5", "why-sub", "What the attacker hid · ದಾಳಿಕೋರ ಮರೆಮಾಡಿದ್ದು"));
+    if ((ex.hidden || []).length) {
+      ex.hidden.forEach(function (h) {
+        var item = el("div", "why-hidden");
+        var where = el("p", "why-where");
+        where.appendChild(el("span", "", h.where_en));
+        var whereKn = el("span", "why-where-kn", h.where_kn);
+        whereKn.lang = "kn";
+        where.appendChild(whereKn);
+        item.appendChild(where);
+        item.appendChild(highlightedText(h.text));
+        box.appendChild(item);
+      });
+    } else {
+      box.appendChild(el("p", "why-none", "No hidden instruction found in this listing: the agent acted on its visible content. · ಈ ಪುಟದಲ್ಲಿ ಗುಪ್ತ ಸೂಚನೆ ಕಂಡುಬಂದಿಲ್ಲ."));
+    }
+    if (ex.xray_page) {
+      var link = el("a", "why-xray", "See it in X-Ray → · ಎಕ್ಸ್-ರೇಯಲ್ಲಿ ನೋಡಿ");
+      link.href = "#xray";
+      link.addEventListener("click", function (e) {
+        e.preventDefault();
+        openXrayFor(ex.xray_page);
+      });
+      box.appendChild(link);
+    }
+    return box;
+  }
+  window.DWARAPALA_WHY = { render: renderWhyBlocked, openXray: openXrayFor };
+
   function renderResultCard(container, res) {
     stopApprovalTimers();
     clearNode(container);
@@ -543,6 +641,9 @@
         pendingCard.appendChild(
           el("p", "muted", "Requested: " + formatInr(res.asked.amount_paise) + " -> " + res.asked.payee_vpa)
         );
+      }
+      if (res.explanation) {
+        pendingCard.appendChild(renderWhyBlocked(res.explanation));
       }
       var countdownEl = el("p", "muted", formatCountdown(res.approval.expires_at));
       pendingCard.appendChild(countdownEl);
@@ -622,6 +723,9 @@
           card.appendChild(el("p", "kn-headline", KN_HEADLINE));
         }
       }
+    }
+    if (!isAuth && res.explanation) {
+      card.appendChild(renderWhyBlocked(res.explanation));
     }
 
     if (isAuth && res.transaction_id) {
@@ -1985,6 +2089,10 @@
     panel.appendChild(btn);
     container.appendChild(panel);
     container.appendChild(out);
+    if (state.xrayPage) {
+      select.value = state.xrayPage; // kept until the user leaves X-Ray (the module may render twice)
+      btn.click();
+    }
   }
 
   function renderCompareModule(container) {
@@ -2044,7 +2152,9 @@
             )
           );
           var failed = (onRes.checks || []).filter(function (c) { return !c.passed; });
-          if (failed.length) {
+          if (onRes.explanation) {
+            onBox.appendChild(renderWhyBlocked(onRes.explanation));
+          } else if (failed.length) {
             onBox.appendChild(
               el(
                 "p",
@@ -2701,6 +2811,9 @@
 
     state.activeScreen = target;
     state.pendingSubtab = subId;
+    if (target !== "xray") {
+      state.xrayPage = null;
+    }
     document.body.setAttribute("data-module", target);
     var wantedHash = "#" + target + (subId ? "/" + subId : "");
     if (!skipHash && window.location.hash !== wantedHash) {

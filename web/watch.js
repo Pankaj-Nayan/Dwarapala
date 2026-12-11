@@ -341,6 +341,9 @@
         kv.appendChild(ctx.el("dt", "", pair[0]));
         kv.appendChild(ctx.el("dd", "", String(pair[1] === null || pair[1] === undefined ? "-" : pair[1])));
       });
+      if (d.explanation && window.DWARAPALA_WHY) {
+        body.appendChild(window.DWARAPALA_WHY.render(d.explanation));
+      }
       body.appendChild(kv);
       var passed = d.checks.filter(function (c) {
         return c.passed;
@@ -1907,7 +1910,7 @@
     openDetail: openDetail
   };
 
-  window.DWARAPALA_WATCH = {
+  window.DWARAPALA_WATCH = { closeDrawer: closeDrawer,
     openDetail: openDetail,
     renderLedger: renderLedger,
     refreshOverview: function () {}
