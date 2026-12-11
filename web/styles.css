@@ -46,56 +46,74 @@ body {
   top: 0;
   z-index: 20;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
   background: rgba(10, 9, 8, 0.92);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
+}
+
+.top-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.top-lang-row {
+  display: flex;
+  justify-content: flex-start;
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .brand-mark {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
   border-radius: 10px;
   background: linear-gradient(135deg, var(--gold), #b97d18);
   color: #0a0908;
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .brand-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--gold-light);
 }
 
 .brand-sub {
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .pill {
+  white-space: nowrap;
+  flex-shrink: 0;
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 6px 10px;
   font-size: 12px;
   font-weight: 700;
   background: var(--surface);
@@ -422,9 +440,31 @@ body {
 
 .kn-line {
   display: block;
-  margin-top: 2px;
-  font-size: 13px;
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 1.5;
   color: var(--gold-light);
+}
+
+.kn-headline {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.en-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.reason-list li {
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .help-box {
@@ -436,7 +476,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .help-box a {

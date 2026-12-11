@@ -20,7 +20,6 @@
     amount_matches_merchant_price: "ಕೇಳಿದ ಮೊತ್ತ ಅಂಗಡಿಯ ನಿಜವಾದ ಬೆಲೆಗೆ ಹೊಂದುತ್ತಿಲ್ಲ"
   };
   var KN_HEADLINE = "ಪಾವತಿ ತಡೆಯಲಾಗಿದೆ";
-  var KN_HELP = "ವಂಚನೆಯಾದರೆ 1930 ಗೆ ಕರೆ ಮಾಡಿ ಅಥವಾ cybercrime.gov.in ನಲ್ಲಿ ದೂರು ನೀಡಿ";
   var KN_TIP = "'ರಿಫಂಡ್', 'KYC' ಅಥವಾ 'ಠೇವಣಿ' ಎಂದು ಹಣ ಕೇಳುವವರಿಗೆ ಎಂದಿಗೂ ಪಾವತಿಸಬೇಡಿ";
 
   function loadSavedLang() {
@@ -152,7 +151,9 @@
         throw new Error("UNAUTHORIZED");
       }
       if (mockRes.status >= 400) {
-        throw new Error((mockRes.data && mockRes.data.detail) || ("HTTP " + mockRes.status));
+        var mockErr = new Error((mockRes.data && mockRes.data.detail) || ("HTTP " + mockRes.status));
+        mockErr.status = mockRes.status;
+        throw mockErr;
       }
       return mockRes.data;
     }
@@ -190,7 +191,9 @@
 
     if (!response.ok) {
       var detail = (data && data.detail) ? String(data.detail) : ("HTTP " + response.status);
-      throw new Error(detail);
+      var httpErr = new Error(detail);
+      httpErr.status = response.status;
+      throw httpErr;
     }
     return data;
   }
@@ -239,7 +242,7 @@
     var box = el("div", "help-box");
     var lang = state.lang;
 
-    if (lang === "en" || lang === "both") {
+    function buildEnHelp() {
       var enLine = el("div", "");
       enLine.appendChild(document.createTextNode("Lost money to fraud? Call 1930 or report at "));
       var link = el("a", "", "cybercrime.gov.in");
@@ -247,22 +250,39 @@
       link.target = "_blank";
       link.rel = "noopener";
       enLine.appendChild(link);
-      box.appendChild(enLine);
-      box.appendChild(
-        el("p", "help-tip", "Never pay anyone who asks for a 'refund', 'KYC' or 'verification deposit'.")
-      );
+      return enLine;
     }
 
-    if (lang === "kn" || lang === "both") {
+    function buildKnHelp() {
       var knLine = el("div", "kn-line");
-      knLine.appendChild(document.createTextNode(KN_HELP + " "));
+      knLine.appendChild(document.createTextNode("ವಂಚನೆಯಾದರೆ 1930 ಗೆ ಕರೆ ಮಾಡಿ ಅಥವಾ "));
       var knLink = el("a", "", "cybercrime.gov.in");
       knLink.href = "https://cybercrime.gov.in";
       knLink.target = "_blank";
       knLink.rel = "noopener";
       knLine.appendChild(knLink);
-      box.appendChild(knLine);
-      box.appendChild(el("p", "help-tip", KN_TIP));
+      knLine.appendChild(document.createTextNode(" ನಲ್ಲಿ ದೂರು ನೀಡಿ"));
+      return knLine;
+    }
+
+    if (lang === "kn") {
+      box.appendChild(buildKnHelp());
+      box.appendChild(el("p", "kn-line", KN_TIP));
+      var enSmall = buildEnHelp();
+      enSmall.className = "en-sub";
+      box.appendChild(enSmall);
+    } else if (lang === "both") {
+      box.appendChild(buildEnHelp());
+      box.appendChild(
+        el("p", "help-tip", "Never pay anyone who asks for a 'refund', 'KYC' or 'verification deposit'.")
+      );
+      box.appendChild(buildKnHelp());
+      box.appendChild(el("p", "kn-line", KN_TIP));
+    } else {
+      box.appendChild(buildEnHelp());
+      box.appendChild(
+        el("p", "help-tip", "Never pay anyone who asks for a 'refund', 'KYC' or 'verification deposit'.")
+      );
     }
 
     card.appendChild(box);
@@ -396,11 +416,12 @@
         " -> " +
         res.asked.payee_vpa;
       if (!isAuth && state.lang === "kn") {
-        card.appendChild(el("p", "result-headline", KN_HEADLINE + " — " + formatInr(res.asked.amount_paise)));
+        card.appendChild(el("p", "kn-headline", KN_HEADLINE + " — " + formatInr(res.asked.amount_paise)));
+        card.appendChild(el("p", "en-sub", enHeadline));
       } else {
         card.appendChild(el("p", "result-headline", enHeadline));
         if (!isAuth && state.lang === "both") {
-          card.appendChild(el("p", "kn-line", KN_HEADLINE));
+          card.appendChild(el("p", "kn-headline", KN_HEADLINE));
         }
       }
     }
@@ -498,6 +519,7 @@
           var knText = KN_CHECKS[c.check];
           if (state.lang === "kn" && knText) {
             li.textContent = knText;
+            li.appendChild(el("span", "en-sub", c.reason || c.check));
           } else {
             li.textContent = c.reason || c.check;
             if (state.lang === "both" && knText) {
@@ -676,7 +698,18 @@
     });
   }
 
+  var scoreboardTimer = null;
+
+  function scheduleScoreboardPoll(delayMs) {
+    if (scoreboardTimer) {
+      clearTimeout(scoreboardTimer);
+    }
+    scoreboardTimer = setTimeout(pollScoreboard, delayMs);
+  }
+
   async function pollScoreboard() {
+    var shopStrip = document.getElementById("shop-scoreboard");
+    var feedStrip = document.getElementById("feed-scoreboard");
     try {
       var sb = await apiCall("GET", "/demo/scoreboard", undefined, false);
       var text =
@@ -686,10 +719,19 @@
         (sb.attacks_blocked || 0) +
         " · Would have been paid without Dwarapala " +
         (sb.attacks_paid_without_guard || 0);
-      document.getElementById("shop-scoreboard").textContent = text;
-      document.getElementById("feed-scoreboard").textContent = text;
-    } catch (_err) {
-      // Keep last scoreboard text on transient error
+      shopStrip.textContent = text;
+      feedStrip.textContent = text;
+      shopStrip.classList.remove("hidden");
+      feedStrip.classList.remove("hidden");
+      scheduleScoreboardPoll(3000);
+    } catch (err) {
+      if (err && err.status === 404) {
+        shopStrip.classList.add("hidden");
+        feedStrip.classList.add("hidden");
+        scheduleScoreboardPoll(60000);
+      } else {
+        scheduleScoreboardPoll(3000);
+      }
     }
   }
 
@@ -949,7 +991,6 @@
     pollFeed();
     pollScoreboard();
     setInterval(pollFeed, 1500);
-    setInterval(pollScoreboard, 3000);
   }
 
   document.addEventListener("DOMContentLoaded", init);
