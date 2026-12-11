@@ -14,7 +14,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from shared.contracts import (
@@ -100,6 +100,7 @@ class TelegramNotifier:
         self._offset: int | None = None
         self._delivered_lock = threading.Lock()
         self._delivered_requests: set[str] = set()
+        self.last_poll: str | None = None
 
     @property
     def enabled(self) -> bool:
@@ -249,6 +250,7 @@ class TelegramNotifier:
             "getUpdates", payload, timeout=_HTTP_TIMEOUT_SECONDS
         )
         updates = resp.get("result", [])
+        self.last_poll = datetime.now(timezone.utc).isoformat()
         if not isinstance(updates, list):
             return
 

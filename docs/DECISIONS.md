@@ -1,5 +1,14 @@
 # Dwarapala: Decision Log
 
+## v1.1 backend continuation decisions
+
+- Retain the existing SQLite store and add immutable evidence snapshots for historical checks. Reuse case, label, threshold and trusted-overlay tables.
+- Use the admin token for all new administrative reads and writes. Retain the demo-PIN audit endpoint as a metadata summary, with full reasons and evidence available through admin routes.
+- Define reset as clearing case and observation data. Preserve settings and trusted overlays because they configure security behavior, alongside the gateway state and both audit chains.
+- Publish complete trusted snapshots after an atomic audited commit. Use an application snapshot for each payment and rerun policy on family approval so pending payments observe new restrictions.
+- Report precision and recall only over actual labels. Empty denominators are null and each denominator is explicit. No model retraining or automatic configuration changes are introduced.
+- Keep health probes bounded and cached. Report integration configuration separately from external reachability and retain only sanitized error metadata.
+
 > Every architectural and technology decision is recorded here. Status values: **Established** (given by the project owner), **Pending** (needs a decision), **Excluded** (deliberately kept out of the core).
 
 ## 1. Established Architectural Decisions

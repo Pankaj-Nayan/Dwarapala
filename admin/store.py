@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS labels (
     predicted TEXT NOT NULL, at TEXT NOT NULL, note TEXT NOT NULL,
     PRIMARY KEY (target_kind, target_key)
 );
+CREATE TABLE IF NOT EXISTS evidence (
+    key TEXT PRIMARY KEY, kind TEXT NOT NULL, payload_json TEXT NOT NULL
+);
 """
 
 
@@ -100,6 +103,7 @@ class AdminStore:
         self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
+            self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.executescript(_SCHEMA)
 
     def close(self) -> None:
@@ -107,8 +111,16 @@ class AdminStore:
             self._conn.close()
 
     @contextmanager
+    def locked(self) -> Iterator[None]:
+        with self._lock:
+            yield
+
+    @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
+            if self._conn.in_transaction:
+                yield self._conn
+                return
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 yield self._conn
@@ -116,6 +128,26 @@ class AdminStore:
                 self._conn.execute("ROLLBACK")
                 raise
             self._conn.execute("COMMIT")
+
+    @contextmanager
+    def atomic(self) -> Iterator[None]:
+        """Serialize a read/validate/write operation, including its audit entry."""
+        with self._tx():
+            yield
+
+    def save_evidence(self, key: str, kind: str, payload: dict[str, Any]) -> None:
+        with self._tx() as conn:
+            conn.execute("INSERT OR IGNORE INTO evidence VALUES (?, ?, ?)", (key, kind, _canonical(payload)))
+
+    def evidence(self, key: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT payload_json FROM evidence WHERE key = ?", (key,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def list_evidence(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT payload_json FROM evidence ORDER BY rowid DESC").fetchall()
+        return [json.loads(row[0]) for row in rows]
 
     # ---------- admin audit (append-only, hash-chained) ----------
 
@@ -361,7 +393,8 @@ class AdminStore:
                 for r in reports
             ],
             "notes": [{"at": n["at"], "actor": n["actor"], "text": n["text"]} for n in notes],
-            "history": self.list_audit(f"cases/{case_id}", limit=200),
+            "history": [entry for entry in self.list_audit(f"cases/{case_id}", limit=-1)
+                        if entry["target"] == f"cases/{case_id}"],
         }
 
     def list_cases(self) -> list[dict[str, Any]]:
@@ -414,7 +447,7 @@ class AdminStore:
                 {"merchant_id": m, "item_id": i, "price_paise": p} for (m, i), p in self.catalog_overlay().items()
             ],
             "qr_history": self.list_qr(limit=500),
-            "admin_audit": list(reversed(self.list_audit(limit=100000))),
+            "admin_audit": list(reversed(self.list_audit(limit=-1))),
             "admin_audit_verify": {"ok": ok, "first_bad_index": bad, "count": count},
         }
 
@@ -422,10 +455,12 @@ class AdminStore:
         with self._lock:
             return [r["key"] for r in self._conn.execute("SELECT key FROM settings ORDER BY key").fetchall()]
 
-    def reset_admin_data(self, *, audit: dict[str, Any]) -> dict[str, Any]:
+    def reset_admin_data(self, *, audit: dict[str, Any], preserve_configuration: bool = False) -> dict[str, Any]:
         """Clear cases, labels, settings, overlays and QR history. The admin audit is kept."""
         with self._tx() as conn:
-            for table in ("case_notes", "case_reports", "cases", "labels", "settings", "flagged_overlay",
-                          "catalog_overlay", "qr_history"):
+            tables = ["case_notes", "case_reports", "cases", "labels", "qr_history", "evidence"]
+            if not preserve_configuration:
+                tables.extend(["settings", "flagged_overlay", "catalog_overlay"])
+            for table in tables:
                 conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
             return self._append_audit(conn, **audit)

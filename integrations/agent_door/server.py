@@ -56,8 +56,9 @@ SummaryProvider = Callable[[str], dict[str, Any] | None]
 class AgentDoor:
     """Holds the FastMCP server, its tools and a ring buffer of recent calls."""
 
-    def __init__(self, summary_provider: SummaryProvider | None = None) -> None:
+    def __init__(self, summary_provider: SummaryProvider | None = None, check_provider=None) -> None:
         self._summary_provider = summary_provider
+        self._check_provider = check_provider or evaluate_check
         self._calls: deque[dict[str, str]] = deque(maxlen=RECENT_CALLS_MAX)
         self._lock = Lock()
         self.mcp = FastMCP(
@@ -159,7 +160,7 @@ class AgentDoor:
         if not value.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
             self._record(tool, "INVALID")
             return {"error": "Give a non-empty value without control characters (max 500 characters)."}
-        result = evaluate_check(kind, value)  # type: ignore[arg-type]
+        result = self._check_provider(kind, value)
         self._record(tool, str(result.get("level", "")).upper())
         return result
 

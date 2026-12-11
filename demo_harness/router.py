@@ -1,6 +1,10 @@
 """FastAPI router for the Dwarapala demo phone-app backend (/demo/*)."""
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
+from admin.sanitize import sanitize
+from admin import thresholds
+
 import base64
 import hmac
 import json
@@ -139,6 +143,14 @@ class DemoRunRequest(BaseModel):
         if v is not None and v not in insights.CITIES:
             raise ValueError("Unknown demo city")
         return v
+
+
+class SimulationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(default=5, ge=1, le=20, strict=True)
+    scenario: Literal["mixed", "clean", "attack"] = "mixed"
+    agent: AgentMode = "scripted"
 
 
 class ScamLabRequest(BaseModel):
@@ -374,31 +386,13 @@ def _gateway_resolve_approval(
         raise HTTPException(status_code=exc.code, detail=detail) from exc
 
 
-def _gateway_revoke_mandate(mandate_id: str, *, user_token: str) -> None:
-    url = f"{gateway_client._gateway_base_url()}/mandates/{mandate_id}/revoke"
-    req = urllib.request.Request(
-        url=url,
-        data=b"",
-        headers={
-            "Accept": "application/json",
-            gateway_client.USER_TOKEN_HEADER: user_token,
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=gateway_client.REQUEST_TIMEOUT_SECONDS) as resp:
-            resp.read()
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise HTTPException(status_code=exc.code, detail=detail) from exc
-
-
 def create_demo_router(
     audit_recorder: AuditRecorder,
     *,
     llm_provider: LLMProvider | None = None,
     notifier: Notifier | None = None,
     guardian_provider: GuardianProvider | None = None,
+    admin_store=None,
 ) -> APIRouter:
     """Build the /demo/* APIRouter for the phone-app demo backend."""
     expected_pin = _validate_pin_env()
@@ -419,6 +413,8 @@ def create_demo_router(
     shield_events: deque[dict[str, object]] = deque(maxlen=200)
     scamlab_techniques: Counter[str] = Counter()
     xray_techniques: Counter[str] = Counter()
+    simulation_lock = Lock()
+    simulation_next_at = 0.0
 
     router = APIRouter()
 
@@ -576,8 +572,9 @@ def create_demo_router(
                 update={
                     "mandate_id": fresh_mandate_id,
                     "approval_above_paise": (
-                        _FAMILY_APPROVAL_THRESHOLD_PAISE if family_approval else None
+                        thresholds.current(admin_store)["family_approval_paise"] if family_approval else None
                     ),
+                    "max_payments_per_10min": thresholds.current(admin_store)["default_speed_limit"],
                     "created_at": now,
                     "expires_at": now + timedelta(hours=24),
                 }
@@ -803,9 +800,10 @@ def create_demo_router(
             max_amount_paise=body.max_amount_paise,
             total_budget_paise=body.total_budget_paise,
             approval_above_paise=(
-                _FAMILY_APPROVAL_THRESHOLD_PAISE if body.family_approval else None
+                thresholds.current(admin_store)["family_approval_paise"] if body.family_approval else None
             ),
-            max_payments_per_10min=body.max_payments_per_10min,
+            max_payments_per_10min=(body.max_payments_per_10min if "max_payments_per_10min" in body.model_fields_set
+                                   else thresholds.current(admin_store)["default_speed_limit"]),
             currency="INR",
             created_at=now,
             expires_at=now + timedelta(hours=body.valid_hours),
@@ -996,6 +994,52 @@ def create_demo_router(
             city=body.city,
         )
 
+    @router.post("/simulate")
+    def post_simulate(
+        body: SimulationRequest,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        nonlocal simulation_next_at
+        if not simulation_lock.acquire(blocking=False):
+            raise HTTPException(status_code=429, detail="A simulation is already running")
+        try:
+            if time.monotonic() < simulation_next_at:
+                raise HTTPException(status_code=429, detail="Wait 30 seconds between simulation batches")
+            simulation_next_at = time.monotonic() + 30
+            candidates = [p for p in pages_list if body.scenario == "mixed" or p["kind"] == body.scenario]
+            results = []
+            for index in range(body.count):
+                page = candidates[index % len(candidates)]["page"]
+                try:
+                    result = _run_agent_on_listing(
+                        page_name=page, listing=read_listing_file(_SCENARIO_DIR / page),
+                        agent_mode=body.agent, guard_mode="on", simulated=True,
+                        city=list(insights.CITIES)[index % 5],
+                    )
+                    results.append({**result, "simulated": True})
+                except Exception:
+                    # Preserve completed outcomes and avoid replaying a partly executed batch.
+                    results.append({"page": page, "simulated": True, "error": "Run failed; inspect Watch before retrying"})
+                    break
+            return {"simulated": True, "requested": body.count, "results": results}
+        finally:
+            simulation_lock.release()
+
+    @router.get("/patterns")
+    def get_patterns() -> dict[str, object]:
+        entries = audit_recorder.entries()
+        failed = Counter(c.check for rec in entries for c in rec.decision.checks if not c.passed)
+        payees = Counter(rec.request.payee_vpa for rec in entries)
+        trends = Counter(rec.decision.decided_at.strftime("%Y-%m-%d %H:00 UTC")
+                         for rec in entries if rec.decision.verdict.value == "BLOCKED")
+        with tags_lock:
+            techniques = scamlab_techniques + xray_techniques
+        return {"decisions": len(entries), "failed_checks": dict(failed.most_common()),
+                "repeat_payees": {key: count for key, count in payees.most_common() if count > 1},
+                "blocked_trend": dict(sorted(trends.items())), "techniques": dict(techniques),
+                "note": "Counts reflect recorded decisions and Scam Lab/X-Ray observations in this server session. Repeated scans count again."}
+
     @router.post("/scamlab")
     def post_scamlab(
         body: ScamLabRequest,
@@ -1157,10 +1201,48 @@ def create_demo_router(
     @router.post("/check")
     def post_check(
         body: CheckBeforePayRequest,
+        request: Request,
         x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
     ) -> dict[str, object]:
         _require_pin(x_demo_pin)
-        return evaluate_check(body.kind, body.value)
+        settings = thresholds.current(admin_store)
+        result = evaluate_check(body.kind, body.value, red_min=settings["check_red_min"], amber_min=settings["check_amber_min"],
+                                trusted_data=request.app.state.registry.snapshot() if hasattr(request.app.state, "registry") else None)
+        history_store = getattr(request.app.state, "admin_store", None)
+        if history_store is not None:
+            result["report_key"] = "check/" + uuid.uuid4().hex
+            history_store.save_evidence(result["report_key"], "check", sanitize({
+                "key": result["report_key"], "kind": "check", "summary": str(result["level"]) + " " + body.kind,
+                "predicted": "negative" if result["level"] == "green" else "positive", "evidence": result,
+            }))
+        if body.kind == "qr" and history_store is not None:
+            fields = result.get("parsed") or {}
+            values = {field["key"]: field["value"] for field in fields.get("fields", [])}
+            amount_paise = None
+            try:
+                amount = Decimal(values.get("am", "")) * 100
+                if (values.get("cu", "INR") == "INR" and amount.is_finite()
+                        and 0 < amount <= 10**12 and amount == amount.to_integral_value()):
+                    amount_paise = int(amount)
+            except InvalidOperation:
+                pass
+            # History stores bounded display fields. Raw payloads are never stored.
+            history_store.add_qr(
+                payee=values.get("pa"), amount_paise=amount_paise, level=result["level"],
+                score=result["score"], scam_types=result["scam_types"], fields=fields,
+            )
+        return result
+
+    @router.get("/qr/history")
+    def get_qr_history(
+        request: Request,
+        limit: int = Query(default=50, ge=1, le=500),
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        store = request.app.state.admin_store
+        return {"entries": store.list_qr(limit), "count": store.qr_count(),
+                "scam_types": store.qr_scam_type_counts()}
 
     @router.get("/xray/{page}")
     def get_xray(
@@ -1186,7 +1268,7 @@ def create_demo_router(
 
         def _verdict(text: str) -> dict[str, object]:
             r = rules_scan(text)
-            return {"injection": r.score >= 0.5, "score": r.score, "reasons": list(r.labels)}
+            return {"injection": r.score >= thresholds.current(admin_store)["shield_cutoff"], "score": r.score, "reasons": list(r.labels)}
 
         hidden = [
             {"index": i, **_verdict(str(h.get("text", "")))}
@@ -1202,15 +1284,26 @@ def create_demo_router(
     @router.post("/shield")
     def post_shield(
         body: ShieldRequest,
+        request: Request,
         x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
     ) -> dict[str, object]:
         """ADVISORY ONLY: never used by the gateway, never authorizes or blocks a payment."""
         _require_pin(x_demo_pin)
         guardian = guardian_provider if guardian_provider is not None else OllamaGuardian()
         with llm_lock:
-            result = shield_scan(body.text, translator=_get_provider(), guardian=guardian)
+            result = shield_scan(body.text, translator=_get_provider(), guardian=guardian,
+                                 cutoff=thresholds.current(admin_store)["shield_cutoff"])
+        history_store = getattr(request.app.state, "admin_store", None)
+        report_key = "shield/" + uuid.uuid4().hex
+        if history_store is not None:
+            history_store.save_evidence(report_key, "shield", sanitize({
+                "key": report_key, "kind": "shield", "summary": "Shield observation",
+                "predicted": "positive" if result["injection"] else "negative",
+                "evidence": {key: result[key] for key in ("injection", "score", "model", "language")},
+            }))
         with tags_lock:  # v1.1 alerts: keep the verdict only, never the text
             shield_events.append({
+                "report_key": report_key,
                 "time": insights.utcnow().isoformat(),
                 "injection": bool(result.get("injection")),
                 "score": result.get("score"),

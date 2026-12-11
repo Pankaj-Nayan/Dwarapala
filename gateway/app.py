@@ -5,7 +5,7 @@ import hmac
 import os
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from fastapi import FastAPI
 
@@ -18,6 +18,8 @@ from gateway.notifier import Notifier
 from gateway.passport import MandatePassport
 from gateway.rail import PaymentRail
 from shared.contracts import AUTH_SECRET_ENV
+from shared.contracts import PAYMENT_RATE_WINDOW_SECONDS
+from gateway import policy
 
 USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
 _MIN_SECRET_LENGTH = 32
@@ -57,12 +59,24 @@ def create_app(
     passport = MandatePassport()  # fresh ML-DSA-65 key pair per process, in memory only
     audit = AuditRecorder()
     effective_clock = clock if clock is not None else _default_clock
+
+    def revalidate(request, reserved):
+        now = effective_clock()
+        mandate = store.get(request.mandate_id)
+        facts = app.state.registry.validate_payee(request.merchant_id, request.payee_vpa, request.item_id)
+        return policy.evaluate(request, mandate, facts,
+            max(0, store.get_spent(request.mandate_id) - reserved), False, now,
+            revoked=store.is_revoked(request.mandate_id),
+            recent_payments=max(0, store.count_payments_since(request.mandate_id, now - timedelta(seconds=PAYMENT_RATE_WINDOW_SECONDS)) - 1),
+            signature_valid=passport.check(mandate, store.get_passport(request.mandate_id)).valid)
+
     approvals = ApprovalManager(
         store=store,
         audit=audit,
         secret_bytes=secret.encode("utf-8"),
         clock=effective_clock,
         rail=rail,
+        revalidate=revalidate,
     )
 
     app = FastAPI(title="Dwarapala Security Gateway", lifespan=lifespan)

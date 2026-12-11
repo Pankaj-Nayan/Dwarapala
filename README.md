@@ -152,7 +152,15 @@ python -m pytest -q                 # $env:RUN_OLLAMA_TESTS = "1" adds the live 
 - The ML-DSA-65 signatures use `dilithium-py`, an **educational** pure-Python implementation (not constant-time, not audited). Production would use liboqs or an HSM.
 - Granite Guardian is trained on English; Kannada is translated by Granite 4.2 first, so the Shield depends on translation quality. The Shield is advisory and never decides a payment.
 - Scam phone numbers and flagged UPI IDs are sample data for the demo.
-- State is in memory; restarting the server clears mandates, spend and the audit log.
+- Gateway state is in memory; restarting clears mandates, spend and the Black Box. Admin cases, feedback, check evidence, QR history, settings and overlays persist in standard-library SQLite under DWARAPALA_DATA_DIR (default data/).
+
+## Backend administration
+
+The existing admin token protects case workflows, analyst labels, threshold configuration and rollback, trusted-data edits, health reporting, JSON export and administrative reset under /admin. Full contracts are in docs/UI_CONTRACT.md. Every mutation requires a reason of at least five characters and appends a hash-chained admin audit entry. No user-login system is introduced.
+
+Use one application process for the current in-memory gateway and published trusted registry. SQLite persists admin data across restarts. Database files and journals belong in the ignored data/ directory. Threshold defaults are preserved until an authenticated change. Reset clears case and observation data while retaining configuration, mandates, payment state and audit chains.
+
+Health reports actual pulled Ollama models and configuration separately from reachability. Optional integrations report Not configured when credentials are absent. OLLAMA_URL defaults to http://127.0.0.1:11434. Health probes are bounded and cached. Analyst precision and recall describe actual stored labels, and no retraining occurs.
 
 ## 8. Documentation
 

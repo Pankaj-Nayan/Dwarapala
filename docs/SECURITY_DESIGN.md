@@ -1,5 +1,13 @@
 # Dwarapala: Security Design
 
+The v1.1 admin endpoints require the distinct startup-validated token and a reason for writes. Mutations resolve evidence server-side, validate typed inputs and audit before/after values. SQLite transactions serialize report association and configuration updates. A report key can belong to one case. Feedback labels have no path into authorization or threshold application.
+
+Trusted edits preserve merchant identities and the ordered gateway checks. Snapshots publish only after validated persistence. Missing catalogue items fail the existing price check. Family approval rechecks current policy before issuing a token. Thresholds affect advisory classification and new demo mandate defaults, preserving existing signed mandates.
+
+Full case evidence, labels, export and administrative health require admin credentials. The demo-PIN audit endpoint exposes metadata summaries. Stored evidence and exported free text redact known configured secrets. Monitoring retains route templates and status codes instead of raw paths, query strings or exception messages. Administrative reset preserves gateway state, configuration and both audit chains.
+
+Limits remain explicit. The shared admin credential provides an operator alias rather than independently authenticated human identity. SQLite is unencrypted and relies on filesystem protection. Hash chains detect edits but do not protect against an attacker who can rewrite the whole database and recompute every hash. Export redaction can change free text relative to stored hashes. Gateway state is volatile and the supported runtime uses one process. Health probes observe availability and configuration without performing real external payments or sending messages.
+
 > Status: v1.0 (all finishing phases). Implemented through Checkpoint 2 plus F1-F6. Controls below match `gateway/`, `agent/`, `payment_sandbox/`, and `shared/contracts.py`.
 > Related: [ARCHITECTURE.md](ARCHITECTURE.md)
 

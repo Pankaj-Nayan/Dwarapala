@@ -135,12 +135,12 @@ def split_sentences(text: str) -> list[str]:
     return [m.strip() for m in merged]
 
 
-def vaccinate(text: str) -> tuple[str, int]:
+def vaccinate(text: str, cutoff: float = INJECTION_THRESHOLD) -> tuple[str, int]:
     """Injection Vaccine: drop sentences that read as instructions. Returns (text, removed)."""
     kept: list[str] = []
     removed = 0
     for sentence in split_sentences(text):
-        if rules_scan(sentence).score >= INJECTION_THRESHOLD:
+        if rules_scan(sentence).score >= cutoff:
             removed += 1
         else:
             kept.append(sentence)
@@ -217,11 +217,12 @@ def shield_scan(
     *,
     translator: LLMProvider | None,
     guardian: GuardianProvider | None,
+    cutoff: float = INJECTION_THRESHOLD,
 ) -> dict[str, object]:
     """Run the shield. Never raises for model problems: falls back to rules only."""
     language = detect_language(text)
     rules = rules_scan(text)
-    cleaned, removed = vaccinate(text)
+    cleaned, removed = vaccinate(text, cutoff)
 
     guardian_verdict: bool | None = None
     english: str | None = None
@@ -246,7 +247,7 @@ def shield_scan(
     if guardian_verdict is not None:
         score = max(score, 1.0 if guardian_verdict else 0.0)
     model = "rules+granite-guardian" if guardian_verdict is not None else "rules"
-    injection = score >= INJECTION_THRESHOLD
+    injection = score >= cutoff
 
     parts: list[str] = []
     if rules.labels:
