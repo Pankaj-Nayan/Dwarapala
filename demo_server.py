@@ -2,21 +2,26 @@
 
 This module is the ONLY place that joins the trusted Dwarapala security
 gateway to the downstream mock payment sandbox, mounts the demo harness
-under /demo, and serves the phone-app static UI under /app/.
+under /demo, serves the phone-app static UI under /app/, and wires the
+optional Telegram family-approval poller.
 
 Run with:
     uvicorn demo_server:create_demo_app --factory --port 8001
 """
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from agent.llm import LLMProvider
 from demo_harness import create_demo_router
 from gateway.app import create_app
+from integrations.telegram import TelegramNotifier
 from payment_sandbox.sandbox import execute_payment
 from shared.contracts import Decision, PaymentRequest, SandboxTransaction
 
@@ -32,9 +37,37 @@ class SandboxRail:
 
 def create_demo_app(llm_provider: LLMProvider | None = None) -> FastAPI:
     """Create the gateway FastAPI app wired to sandbox, /demo API, and /app UI."""
-    app = create_app(rail=SandboxRail())
+    telegram_notifier = TelegramNotifier()
+
+    @asynccontextmanager
+    async def _lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
+        telegram_notifier.start()
+        try:
+            yield
+        finally:
+            telegram_notifier.stop()
+
+    app = create_app(
+        rail=SandboxRail(),
+        notifier=telegram_notifier,
+        lifespan=_lifespan,
+    )
+    telegram_notifier.set_resolver(
+        lambda request_id, approve: app.state.approvals.resolve(
+            request_id, approve=approve
+        )
+    )
+
+    @app.get("/", include_in_schema=False)
+    def root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/app/")
+
     app.include_router(
-        create_demo_router(app.state.audit, llm_provider=llm_provider),
+        create_demo_router(
+            app.state.audit,
+            llm_provider=llm_provider,
+            notifier=telegram_notifier,
+        ),
         prefix="/demo",
     )
     if _WEB_DIR.is_dir():

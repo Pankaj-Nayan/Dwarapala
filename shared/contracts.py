@@ -26,6 +26,7 @@ class Mandate(_Frozen):
     allowed_merchants: tuple[str, ...] = Field(min_length=1)
     max_amount_paise: int = Field(gt=0)      # limit for any single payment
     total_budget_paise: int = Field(gt=0)    # limit across all payments under this mandate
+    approval_above_paise: int | None = None  # payments above this need a family member's approval
     currency: Literal["INR"] = "INR"
     created_at: datetime
     expires_at: datetime
@@ -49,6 +50,7 @@ class PaymentRequest(_Frozen):
 class Verdict(str, Enum):
     AUTHORIZED = "AUTHORIZED"
     BLOCKED = "BLOCKED"
+    PENDING_APPROVAL = "PENDING_APPROVAL"
 
 
 # The 10 gateway checks, in evaluation order. Every check runs on every request.

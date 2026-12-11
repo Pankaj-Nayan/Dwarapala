@@ -4,14 +4,18 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Callable
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from threading import Lock
 
 from fastapi import APIRouter, Header, HTTPException, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 
 from gateway import merchant_validation, policy
 from gateway.audit import AuditRecorder
 from gateway.mandate import DuplicateMandateError, InvalidMandateError, MandateStore
+from gateway.notifier import Notifier
 from gateway.rail import PaymentRail
 from shared.contracts import (
     CHECK_NAMES,
@@ -25,13 +29,37 @@ from shared.contracts import (
     authorization_message,
 )
 
+APPROVAL_TTL = timedelta(minutes=5)
+
+
+class ApprovalActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approve: bool
+
+
+class ApprovalAlreadyResolvedError(Exception):
+    """Raised when attempting to resolve an approval that is no longer pending."""
+
+
+class RailExecutionError(Exception):
+    """Raised when the downstream payment rail fails during approval execution."""
+
+
+@dataclass(frozen=True)
+class _PendingApproval:
+    request: PaymentRequest
+    decision: Decision
+    expires_at: datetime
+    reserved_paise: int
+
 
 def _fail_closed_decision(
     request: PaymentRequest,
     now: datetime,
     reason: str = "Internal error - blocked for safety",
 ) -> Decision:
-    """Return a BLOCKED decision with all 10 checks failed."""
+    """Return a BLOCKED decision with all 11 checks failed."""
     checks = tuple(
         CheckResult(check=name, passed=False, reason=reason)
         for name in CHECK_NAMES
@@ -50,6 +78,210 @@ def _sign_request(secret: bytes, request: PaymentRequest) -> str:
     return hmac.new(secret, authorization_message(request), hashlib.sha256).hexdigest()
 
 
+class ApprovalManager:
+    """Manages payment responses and single-use pending family approvals."""
+
+    def __init__(
+        self,
+        *,
+        store: MandateStore,
+        audit: AuditRecorder,
+        secret_bytes: bytes,
+        clock: Callable[[], datetime],
+        rail: PaymentRail | None = None,
+    ) -> None:
+        self._store = store
+        self._audit = audit
+        self._secret_bytes = secret_bytes
+        self._clock = clock
+        self._rail = rail
+        self._lock = Lock()
+        self._responses: dict[str, PaymentResponse] = {}
+        self._pending: dict[str, _PendingApproval] = {}
+
+    def record_response(self, request_id: str, response: PaymentResponse) -> None:
+        with self._lock:
+            self._responses[request_id] = response
+
+    def register_pending(
+        self,
+        *,
+        request: PaymentRequest,
+        decision: Decision,
+        expires_at: datetime,
+        reserved_paise: int,
+    ) -> PaymentResponse:
+        response = PaymentResponse(decision=decision, transaction=None)
+        pending = _PendingApproval(
+            request=request,
+            decision=decision,
+            expires_at=expires_at,
+            reserved_paise=reserved_paise,
+        )
+        with self._lock:
+            self._pending[request.request_id] = pending
+            self._responses[request.request_id] = response
+        return response
+
+    def _expire_locked(
+        self, pending: _PendingApproval, now: datetime
+    ) -> PaymentResponse:
+        self._store.release_spend(pending.request.mandate_id, pending.reserved_paise)
+        expired_decision = Decision(
+            request_id=pending.request.request_id,
+            mandate_id=pending.request.mandate_id,
+            verdict=Verdict.BLOCKED,
+            checks=pending.decision.checks
+            + (
+                CheckResult(
+                    check="family_approval",
+                    passed=False,
+                    reason="Family did not approve within 5 minutes",
+                ),
+            ),
+            decided_at=now,
+            authorization_token=None,
+        )
+        self._audit.record(pending.request, expired_decision)
+        resp = PaymentResponse(decision=expired_decision, transaction=None)
+        with self._lock:
+            self._pending.pop(pending.request.request_id, None)
+            self._responses[pending.request.request_id] = resp
+        return resp
+
+    def get_response(self, request_id: str) -> PaymentResponse | None:
+        with self._lock:
+            pending = self._pending.get(request_id)
+            resp = self._responses.get(request_id)
+        if pending is None:
+            return resp
+
+        with self._store.lock_for(pending.request.mandate_id):
+            with self._lock:
+                current_pending = self._pending.get(request_id)
+                current_resp = self._responses.get(request_id)
+            if current_pending is None:
+                return current_resp
+            now = self._clock()
+            if now >= current_pending.expires_at:
+                return self._expire_locked(current_pending, now)
+            return current_resp
+
+    def resolve(self, request_id: str, *, approve: bool) -> PaymentResponse:
+        with self._lock:
+            known = request_id in self._responses
+            pending = self._pending.get(request_id)
+        if not known:
+            raise KeyError(f"Unknown payment request '{request_id}'")
+        if pending is None:
+            raise ApprovalAlreadyResolvedError(
+                f"Approval for '{request_id}' has already been resolved"
+            )
+
+        with self._store.lock_for(pending.request.mandate_id):
+            with self._lock:
+                current_pending = self._pending.get(request_id)
+            if current_pending is None:
+                raise ApprovalAlreadyResolvedError(
+                    f"Approval for '{request_id}' has already been resolved"
+                )
+
+            now = self._clock()
+            if now >= current_pending.expires_at:
+                return self._expire_locked(current_pending, now)
+
+            if not approve:
+                self._store.release_spend(
+                    current_pending.request.mandate_id, current_pending.reserved_paise
+                )
+                denied_decision = Decision(
+                    request_id=current_pending.request.request_id,
+                    mandate_id=current_pending.request.mandate_id,
+                    verdict=Verdict.BLOCKED,
+                    checks=current_pending.decision.checks
+                    + (
+                        CheckResult(
+                            check="family_approval",
+                            passed=False,
+                            reason="Family member denied the payment",
+                        ),
+                    ),
+                    decided_at=now,
+                    authorization_token=None,
+                )
+                self._audit.record(current_pending.request, denied_decision)
+                resp = PaymentResponse(decision=denied_decision, transaction=None)
+                with self._lock:
+                    self._pending.pop(request_id, None)
+                    self._responses[request_id] = resp
+                return resp
+
+            token = _sign_request(self._secret_bytes, current_pending.request)
+            approved_decision = Decision(
+                request_id=current_pending.request.request_id,
+                mandate_id=current_pending.request.mandate_id,
+                verdict=Verdict.AUTHORIZED,
+                checks=current_pending.decision.checks
+                + (
+                    CheckResult(
+                        check="family_approval",
+                        passed=True,
+                        reason="Family member approved the payment",
+                    ),
+                ),
+                decided_at=now,
+                authorization_token=token,
+            )
+            try:
+                self._audit.record(current_pending.request, approved_decision)
+            except Exception:
+                self._store.release_spend(
+                    current_pending.request.mandate_id, current_pending.reserved_paise
+                )
+                blocked = _fail_closed_decision(
+                    current_pending.request,
+                    now,
+                    reason="Audit log unavailable - blocked for safety",
+                )
+                resp = PaymentResponse(decision=blocked, transaction=None)
+                with self._lock:
+                    self._pending.pop(request_id, None)
+                    self._responses[request_id] = resp
+                return resp
+
+            transaction: SandboxTransaction | None = None
+            if self._rail is not None:
+                try:
+                    transaction = self._rail.execute(
+                        current_pending.request, approved_decision
+                    )
+                except Exception as exc:
+                    self._store.release_spend(
+                        current_pending.request.mandate_id,
+                        current_pending.reserved_paise,
+                    )
+                    with self._lock:
+                        self._pending.pop(request_id, None)
+                        self._responses[request_id] = PaymentResponse(
+                            decision=approved_decision.model_copy(
+                                update={
+                                    "verdict": Verdict.BLOCKED,
+                                    "authorization_token": None,
+                                }
+                            ),
+                            transaction=None,
+                        )
+                    raise RailExecutionError(f"Payment rail error: {exc}") from exc
+
+            resp = PaymentResponse(
+                decision=approved_decision, transaction=transaction
+            )
+            with self._lock:
+                self._pending.pop(request_id, None)
+                self._responses[request_id] = resp
+            return resp
+
+
 def build_router(
     *,
     store: MandateStore,
@@ -58,11 +290,20 @@ def build_router(
     user_token: str,
     clock: Callable[[], datetime],
     rail: PaymentRail | None = None,
+    notifier: Notifier | None = None,
+    approvals: ApprovalManager | None = None,
 ) -> APIRouter:
     """Construct the FastAPI router wired to gateway dependencies."""
     router = APIRouter()
     secret_bytes = secret.encode("utf-8")
     user_token_bytes = user_token.encode("utf-8")
+    approval_mgr = approvals or ApprovalManager(
+        store=store,
+        audit=audit,
+        secret_bytes=secret_bytes,
+        clock=clock,
+        rail=rail,
+    )
 
     def _verify_user_token(provided: str | None) -> None:
         if provided is None or not hmac.compare_digest(
@@ -132,6 +373,43 @@ def build_router(
         ok, first_bad_index = audit.verify_chain()
         return {"ok": ok, "first_bad_index": first_bad_index}
 
+    @router.get("/payment-requests/{request_id}", response_model=PaymentResponse)
+    def get_payment_request(request_id: str) -> PaymentResponse:
+        resp = approval_mgr.get_response(request_id)
+        if resp is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Payment request '{request_id}' not found",
+            )
+        return resp
+
+    @router.post("/approvals/{request_id}", response_model=PaymentResponse)
+    def resolve_approval(
+        request_id: str,
+        body: ApprovalActionRequest,
+        x_dwarapala_user_token: str | None = Header(
+            default=None, alias="X-Dwarapala-User-Token"
+        ),
+    ) -> PaymentResponse | JSONResponse:
+        _verify_user_token(x_dwarapala_user_token)
+        try:
+            return approval_mgr.resolve(request_id, approve=body.approve)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Payment request '{request_id}' not found",
+            ) from exc
+        except ApprovalAlreadyResolvedError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        except RailExecutionError as exc:
+            return JSONResponse(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                content={"detail": str(exc)},
+            )
+
     @router.post("/payment-requests", response_model=PaymentResponse)
     def submit_payment_request(request: PaymentRequest) -> PaymentResponse | JSONResponse:
         now = clock()
@@ -175,11 +453,52 @@ def build_router(
                         now,
                         reason="Audit log unavailable - blocked for safety",
                     )
-                return PaymentResponse(decision=decision, transaction=None)
+                resp = PaymentResponse(decision=decision, transaction=None)
+                if not is_duplicate:
+                    approval_mgr.record_response(request.request_id, resp)
+                return resp
 
             if decision.verdict == Verdict.AUTHORIZED and all(
                 c.passed for c in decision.checks
             ):
+                if (
+                    mandate is not None
+                    and mandate.approval_above_paise is not None
+                    and request.amount_paise > mandate.approval_above_paise
+                ):
+                    pending_decision = decision.model_copy(
+                        update={
+                            "verdict": Verdict.PENDING_APPROVAL,
+                            "authorization_token": None,
+                        }
+                    )
+                    try:
+                        audit.record(request, pending_decision)
+                    except Exception:
+                        blocked = _fail_closed_decision(
+                            request,
+                            now,
+                            reason="Audit log unavailable - blocked for safety",
+                        )
+                        resp = PaymentResponse(decision=blocked, transaction=None)
+                        approval_mgr.record_response(request.request_id, resp)
+                        return resp
+
+                    expires_at = now + APPROVAL_TTL
+                    store.add_spend(request.mandate_id, request.amount_paise)
+                    resp = approval_mgr.register_pending(
+                        request=request,
+                        decision=pending_decision,
+                        expires_at=expires_at,
+                        reserved_paise=request.amount_paise,
+                    )
+                    if notifier is not None:
+                        try:
+                            notifier.notify_pending(request, pending_decision, expires_at)
+                        except Exception:
+                            pass
+                    return resp
+
                 token = _sign_request(secret_bytes, request)
                 signed_decision = decision.model_copy(
                     update={"authorization_token": token}
@@ -192,7 +511,9 @@ def build_router(
                         now,
                         reason="Audit log unavailable - blocked for safety",
                     )
-                    return PaymentResponse(decision=blocked, transaction=None)
+                    resp = PaymentResponse(decision=blocked, transaction=None)
+                    approval_mgr.record_response(request.request_id, resp)
+                    return resp
 
                 transaction: SandboxTransaction | None = None
                 if rail is not None:
@@ -205,7 +526,11 @@ def build_router(
                         )
                     store.add_spend(request.mandate_id, request.amount_paise)
 
-                return PaymentResponse(decision=signed_decision, transaction=transaction)
+                resp = PaymentResponse(
+                    decision=signed_decision, transaction=transaction
+                )
+                approval_mgr.record_response(request.request_id, resp)
+                return resp
 
             blocked_decision = decision.model_copy(
                 update={"verdict": Verdict.BLOCKED, "authorization_token": None}
@@ -218,6 +543,9 @@ def build_router(
                     now,
                     reason="Audit log unavailable - blocked for safety",
                 )
-            return PaymentResponse(decision=blocked_decision, transaction=None)
+            resp = PaymentResponse(decision=blocked_decision, transaction=None)
+            if not is_duplicate:
+                approval_mgr.record_response(request.request_id, resp)
+            return resp
 
     return router

@@ -81,13 +81,24 @@ class MandateStore:
             return self._spent_paise.get(mandate_id, 0)
 
     def add_spend(self, mandate_id: str, amount_paise: int) -> int:
-        """Increment cumulative spend after a successful transaction."""
+        """Increment cumulative spend after a successful transaction or reservation."""
         if amount_paise <= 0:
             raise ValueError("amount_paise must be positive")
         with self._lock:
             if mandate_id not in self._mandates:
                 raise KeyError(f"Unknown mandate '{mandate_id}'")
             new_total = self._spent_paise[mandate_id] + amount_paise
+            self._spent_paise[mandate_id] = new_total
+            return new_total
+
+    def release_spend(self, mandate_id: str, amount_paise: int) -> int:
+        """Release a previously reserved spend amount when an approval is denied/expired."""
+        if amount_paise <= 0:
+            raise ValueError("amount_paise must be positive")
+        with self._lock:
+            if mandate_id not in self._mandates:
+                raise KeyError(f"Unknown mandate '{mandate_id}'")
+            new_total = max(0, self._spent_paise[mandate_id] - amount_paise)
             self._spent_paise[mandate_id] = new_total
             return new_total
 

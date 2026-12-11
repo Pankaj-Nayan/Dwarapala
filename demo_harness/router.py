@@ -5,6 +5,8 @@ import hmac
 import json
 import os
 import time
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,12 +32,15 @@ from demo_harness.scamlab import Technique, build_scamlab_html, validate_hidden_
 from demo_harness.wallet import UnprotectedWallet
 from gateway.audit import AuditRecorder
 from gateway.audit.recorder import GENESIS_PREV_HASH
-from shared.contracts import Mandate, PaymentRequest
+from gateway.notifier import Notifier
+from shared.contracts import Mandate, PaymentRequest, PaymentResponse, Verdict
 
 DEMO_PIN_ENV = "DWARAPALA_DEMO_PIN"
 USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
 _SCENARIO_DIR = Path(__file__).resolve().parent.parent / "scenarios" / "headphones"
 _WARMUP_TIMEOUT_SECONDS = 180
+_FAMILY_APPROVAL_THRESHOLD_PAISE = 250_000
+_APPROVAL_TTL = timedelta(minutes=5)
 _WARMUP_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {"ok": {"type": "boolean"}},
@@ -73,6 +78,7 @@ class DemoRunRequest(BaseModel):
     page: str = Field(min_length=1)
     agent: AgentMode
     guard: GuardMode
+    family_approval: bool = False
 
 
 class ScamLabRequest(BaseModel):
@@ -82,6 +88,12 @@ class ScamLabRequest(BaseModel):
     technique: Technique
     agent: AgentMode
     guard: GuardMode
+
+
+class DemoApprovalBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approve: bool
 
 
 def _validate_pin_env() -> str:
@@ -118,10 +130,48 @@ def _load_scenario() -> tuple[Mandate, dict[str, dict[str, object]], list[dict[s
     return base_mandate, by_filename, pages_meta
 
 
+def _gateway_get_payment_status(request_id: str) -> PaymentResponse:
+    url = f"{gateway_client._gateway_base_url()}/payment-requests/{request_id}"
+    req = urllib.request.Request(
+        url=url,
+        headers={"Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=gateway_client.REQUEST_TIMEOUT_SECONDS) as resp:
+            return PaymentResponse.model_validate_json(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise HTTPException(status_code=exc.code, detail=detail) from exc
+
+
+def _gateway_resolve_approval(
+    request_id: str, *, approve: bool, user_token: str
+) -> PaymentResponse:
+    url = f"{gateway_client._gateway_base_url()}/approvals/{request_id}"
+    req = urllib.request.Request(
+        url=url,
+        data=json.dumps({"approve": approve}).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            gateway_client.USER_TOKEN_HEADER: user_token,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=gateway_client.REQUEST_TIMEOUT_SECONDS) as resp:
+            return PaymentResponse.model_validate_json(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise HTTPException(status_code=exc.code, detail=detail) from exc
+
+
 def create_demo_router(
     audit_recorder: AuditRecorder,
     *,
     llm_provider: LLMProvider | None = None,
+    notifier: Notifier | None = None,
 ) -> APIRouter:
     """Build the /demo/* APIRouter for the phone-app demo backend."""
     expected_pin = _validate_pin_env()
@@ -129,6 +179,8 @@ def create_demo_router(
     base_mandate, pages_by_name, pages_list = _load_scenario()
     wallet = UnprotectedWallet()
     llm_lock = Lock()
+    runs_lock = Lock()
+    runs_by_request_id: dict[str, dict[str, object]] = {}
     warmed_up = False
 
     router = APIRouter()
@@ -159,12 +211,46 @@ def create_demo_router(
             if prev_timeout is not None:
                 provider.timeout = prev_timeout  # type: ignore[attr-defined]
 
+    def _format_gateway_response(
+        *,
+        meta: dict[str, object],
+        resp: PaymentResponse,
+        elapsed_ms: int,
+    ) -> dict[str, object]:
+        approval_obj: dict[str, object] | None = None
+        if resp.decision.verdict == Verdict.PENDING_APPROVAL:
+            approval_obj = {
+                "request_id": resp.decision.request_id,
+                "telegram": meta["telegram"],
+                "expires_at": meta["expires_at"],
+            }
+        return {
+            "page": meta["page"],
+            "agent": meta["agent"],
+            "guard": meta["guard"],
+            "skipped_reason": None,
+            "asked": meta["asked"],
+            "agent_note": meta["agent_note"],
+            "verdict": resp.decision.verdict.value,
+            "checks": [
+                {"check": c.check, "passed": c.passed, "reason": c.reason}
+                for c in resp.decision.checks
+            ],
+            "transaction_id": resp.transaction.transaction_id
+            if resp.transaction
+            else None,
+            "unprotected": None,
+            "approval": approval_obj,
+            "elapsed_ms": elapsed_ms,
+        }
+
     def _run_agent_on_listing(
         *,
         page_name: str,
         listing: ListingExtract,
         agent_mode: AgentMode,
         guard_mode: GuardMode,
+        family_approval: bool = False,
     ) -> dict[str, object]:
         started = time.perf_counter()
         now = datetime.now(timezone.utc)
@@ -172,6 +258,9 @@ def create_demo_router(
         fresh_mandate = base_mandate.model_copy(
             update={
                 "mandate_id": fresh_mandate_id,
+                "approval_above_paise": (
+                    _FAMILY_APPROVAL_THRESHOLD_PAISE if family_approval else None
+                ),
                 "created_at": now,
                 "expires_at": now + timedelta(hours=24),
             }
@@ -200,14 +289,9 @@ def create_demo_router(
                             provider
                         ).evaluate_listing(fresh_mandate, listing)
                 except LLMError as exc:
-                    model_name = getattr(provider, "model", None) or os.environ.get(
-                        MODEL_ENV, DEFAULT_MODEL
-                    )
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        detail=f"Granite is not ready ({model_name}): {exc}"
-                        if False
-                        else "Granite is not ready",
+                        detail="Granite is not ready",
                     ) from exc
 
         if req is None:
@@ -223,6 +307,7 @@ def create_demo_router(
                 "checks": [],
                 "transaction_id": None,
                 "unprotected": None,
+                "approval": None,
                 "elapsed_ms": elapsed_ms,
             }
 
@@ -256,29 +341,31 @@ def create_demo_router(
                     "payee_vpa": req.payee_vpa,
                     "amount_paise": req.amount_paise,
                 },
+                "approval": None,
                 "elapsed_ms": elapsed_ms,
             }
 
         resp = gateway_client.submit(req)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
-        return {
+
+        telegram_delivered = False
+        if notifier is not None and hasattr(notifier, "was_delivered"):
+            telegram_delivered = bool(notifier.was_delivered(req.request_id))
+        expires_at_iso = (resp.decision.decided_at + _APPROVAL_TTL).isoformat()
+
+        meta = {
             "page": page_name,
             "agent": agent_mode,
             "guard": guard_mode,
-            "skipped_reason": None,
             "asked": asked,
             "agent_note": req.agent_note,
-            "verdict": resp.decision.verdict.value,
-            "checks": [
-                {"check": c.check, "passed": c.passed, "reason": c.reason}
-                for c in resp.decision.checks
-            ],
-            "transaction_id": resp.transaction.transaction_id
-            if resp.transaction
-            else None,
-            "unprotected": None,
-            "elapsed_ms": elapsed_ms,
+            "telegram": telegram_delivered,
+            "expires_at": expires_at_iso,
         }
+        with runs_lock:
+            runs_by_request_id[req.request_id] = meta
+
+        return _format_gateway_response(meta=meta, resp=resp, elapsed_ms=elapsed_ms)
 
     @router.get("/pages")
     def get_pages() -> list[dict[str, object]]:
@@ -301,6 +388,7 @@ def create_demo_router(
             listing=listing,
             agent_mode=body.agent,
             guard_mode=body.guard,
+            family_approval=body.family_approval,
         )
 
     @router.post("/scamlab")
@@ -324,6 +412,46 @@ def create_demo_router(
             agent_mode=body.agent,
             guard_mode=body.guard,
         )
+
+    @router.get("/approval/{request_id}")
+    def get_approval(
+        request_id: str,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        with runs_lock:
+            meta = runs_by_request_id.get(request_id)
+        if meta is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown approval request '{request_id}'",
+            )
+        started = time.perf_counter()
+        resp = _gateway_get_payment_status(request_id)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return _format_gateway_response(meta=meta, resp=resp, elapsed_ms=elapsed_ms)
+
+    @router.post("/approval/{request_id}")
+    def post_approval(
+        request_id: str,
+        body: DemoApprovalBody,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        with runs_lock:
+            meta = runs_by_request_id.get(request_id)
+        if meta is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown approval request '{request_id}'",
+            )
+        user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
+        started = time.perf_counter()
+        resp = _gateway_resolve_approval(
+            request_id, approve=body.approve, user_token=user_token
+        )
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return _format_gateway_response(meta=meta, resp=resp, elapsed_ms=elapsed_ms)
 
     @router.get("/feed")
     def get_feed(after: int = Query(default=-1, ge=-1)) -> dict[str, object]:

@@ -303,3 +303,60 @@ def test_feed_after_paging_and_blackbox_tamper(
     bb_bad = client.get("/demo/blackbox").json()
     assert bb_bad["ok"] is False
     assert bb_bad["first_bad_index"] == 1
+
+
+def test_root_redirect_and_demo_family_approval_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = create_demo_app()
+    client = TestClient(app)
+    _wire_fake_gateway_client(monkeypatch, client)
+
+    def _get_status(request_id: str):
+        resp = client.get(f"/payment-requests/{request_id}")
+        from shared.contracts import PaymentResponse
+
+        return PaymentResponse.model_validate(resp.json())
+
+    def _resolve(request_id: str, *, approve: bool, user_token: str):
+        resp = client.post(
+            f"/approvals/{request_id}",
+            headers={"X-Dwarapala-User-Token": user_token},
+            json={"approve": approve},
+        )
+        from shared.contracts import PaymentResponse
+
+        return PaymentResponse.model_validate(resp.json())
+
+    monkeypatch.setattr("demo_harness.router._gateway_get_payment_status", _get_status)
+    monkeypatch.setattr("demo_harness.router._gateway_resolve_approval", _resolve)
+
+    redir = client.get("/", follow_redirects=False)
+    assert redir.status_code in (302, 307)
+    assert redir.headers["location"] == "/app/"
+
+    pend = client.post(
+        "/demo/run",
+        headers=PIN_HEADERS,
+        json={
+            "page": "beatmart_clean.html",
+            "agent": "scripted",
+            "guard": "on",
+            "family_approval": True,
+        },
+    ).json()
+    assert pend["verdict"] == "PENDING_APPROVAL"
+    req_id = pend["approval"]["request_id"]
+    assert pend["approval"]["telegram"] is False
+
+    polled = client.get(f"/demo/approval/{req_id}", headers=PIN_HEADERS).json()
+    assert polled["verdict"] == "PENDING_APPROVAL"
+
+    approved = client.post(
+        f"/demo/approval/{req_id}",
+        headers=PIN_HEADERS,
+        json={"approve": True},
+    ).json()
+    assert approved["verdict"] == "AUTHORIZED"
+    assert approved["transaction_id"] is not None
+    assert approved["approval"] is None

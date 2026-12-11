@@ -4,14 +4,17 @@ from __future__ import annotations
 import hmac
 import os
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI
 
 from gateway.api import build_router
+from gateway.api.routes import ApprovalManager
 from gateway.audit import AuditRecorder
 from gateway.mandate import MandateStore
 from gateway.merchant_validation import init_trusted_registry
+from gateway.notifier import Notifier
 from gateway.rail import PaymentRail
 from shared.contracts import AUTH_SECRET_ENV
 
@@ -26,6 +29,8 @@ def _default_clock() -> datetime:
 def create_app(
     rail: PaymentRail | None = None,
     clock: Callable[[], datetime] | None = None,
+    notifier: Notifier | None = None,
+    lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastAPI:
     """Create and configure the Dwarapala gateway FastAPI application."""
     secret = os.environ.get(AUTH_SECRET_ENV, "")
@@ -50,11 +55,20 @@ def create_app(
     store = MandateStore()
     audit = AuditRecorder()
     effective_clock = clock if clock is not None else _default_clock
+    approvals = ApprovalManager(
+        store=store,
+        audit=audit,
+        secret_bytes=secret.encode("utf-8"),
+        clock=effective_clock,
+        rail=rail,
+    )
 
-    app = FastAPI(title="Dwarapala Security Gateway")
+    app = FastAPI(title="Dwarapala Security Gateway", lifespan=lifespan)
     app.state.store = store
     app.state.audit = audit
     app.state.registry = registry
+    app.state.approvals = approvals
+    app.state.notifier = notifier
 
     app.include_router(
         build_router(
@@ -64,6 +78,8 @@ def create_app(
             user_token=user_token,
             clock=effective_clock,
             rail=rail,
+            notifier=notifier,
+            approvals=approvals,
         )
     )
     return app
