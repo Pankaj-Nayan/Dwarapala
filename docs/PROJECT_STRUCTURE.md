@@ -117,3 +117,6 @@ These are added only when a phase needs them, to avoid empty scaffolding:
 - `scripts/` (demo runner): created with the demo in a later phase
 - `.github/workflows/`: waits on decision P10 (CI)
 - Integration folders (`mcp/`, `whatsapp/`): later stage only
+
+shared/ — data contracts used by both gateway and agent. Changed only by agreement of both developers.
+
