@@ -1315,7 +1315,9 @@
     });
 
     var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (typeof SpeechRec === "function") {
+    // Brave can expose the Chromium constructor without a working speech service.
+    var isBrave = navigator.brave && typeof navigator.brave.isBrave === "function";
+    if (typeof SpeechRec === "function" && !isBrave) {
       voiceHint.classList.add("hidden");
       micBtn.classList.remove("hidden");
       micBtn.addEventListener("click", function () {
