@@ -174,3 +174,9 @@ Health reports actual pulled Ollama models and configuration separately from rea
 | [DECISIONS.md](docs/DECISIONS.md) | decision log |
 | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | what was built, phase by phase |
 | [PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) | directory layout |
+
+## 9. Credits and licence
+
+- **UPI Shield by Anjan** ([github.com/codexanjan/upishield](https://github.com/codexanjan/upishield)): the v1.1 admin screens (Watch overview, live ledger, large payments and map; Scam Lab simulator and patterns; QR intelligence; Black Box cases; limits; system status) and the module sidebar follow its layout and UX. They were rebuilt in vanilla JS/CSS on Dwarapala's own data; no code, seeded numbers or branding were copied.
+- IBM Plex and Noto Sans Kannada fonts (SIL Open Font License 1.1, `web/vendor/fonts/`); Leaflet 1.9.4 (BSD-2-Clause, `web/vendor/leaflet/`); map tiles by Esri and OpenStreetMap contributors.
+- Dwarapala is released under the [MIT License](LICENSE). Developer notes (agent instructions, progress, change log, plans) are in [docs/dev-notes/](docs/dev-notes/).

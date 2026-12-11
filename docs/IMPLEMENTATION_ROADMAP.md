@@ -221,3 +221,7 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - AD-20: IBM Plex (Sans/Serif/Mono) + Noto Sans Kannada vendored as woff2 with OFL licences; flat stone & brass, hairlines, 4–6px radii, no glows; text labels with a coloured left rule instead of pills; underline sub-tabs; Shop Safe listings as a product table; a hand-made carved-line SVG divider under page titles. Emoji removed (mic button, "Locked").
 - CSS and markup classes only (plus the two emoji strings); landing untouched.
 - QA: 18 routes × 1440/390, 0 errors, 0 overflow, 0 contrast misses; the A01 "Why was this blocked?" check passes in Shop Safe, Guard ON vs OFF, the Watch drawer and Scam Lab.
+
+#### v1.1 quick fixes (`cc/v11-fixes`, 2026-12-12)
+
+- Credit for UPI Shield by Anjan (github.com/codexanjan/upishield) as the layout/UX reference, in README §9 and Settings → About (with font, map and licence credits). MIT `LICENSE` added. `AGENTS.md` and `DWARAPALA_*.md` moved to `docs/dev-notes/`. Landing meta description now matches the deck: eight cards, Telegram only (the only landing change). `*-keys.env` is git-ignored.
