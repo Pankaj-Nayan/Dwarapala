@@ -1116,7 +1116,7 @@
     }
     var s = state.activeMandate.summary;
     card.appendChild(
-      el("p", "result-headline", s.revoked ? "Mandate cancelled" : "🔒 Locked")
+      el("p", "result-headline", s.revoked ? "Mandate cancelled" : "Locked")
     );
     card.appendChild(el("p", "", labelText("Your mandate", "ನಿಮ್ಮ ಅನುಮತಿ") + ": " + s.item));
     card.appendChild(el("p", "", "Limit: " + formatInr(s.limit_paise) + " · " + labelText("Remaining", "ಉಳಿದ ಮೊತ್ತ") + ": " + formatInr(s.remaining_paise)));

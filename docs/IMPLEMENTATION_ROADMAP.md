@@ -215,3 +215,9 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - The UI panel (text via `textContent`; UPI IDs and amounts in the hidden text are highlighted with `<mark>`) appears on Shop Safe, Ask and Scam Lab results, on the Guard ON side of Guard ON vs OFF, and in the Watch drawer. "See it in X-Ray" opens X-Ray on that page.
 - **Bug fixed:** the Scam Lab UI always sent `family_approval`, which `POST /demo/scamlab` rejected with 422, so every Scam Lab run from the app failed. The field is now accepted (default false) and passed through, with a test.
 - Tests: `tests/demo_harness/test_explanation.py` (9). pytest 228 passed, 1 skipped. Live: A01 in Shop Safe, Guard ON vs OFF, the Watch drawer and Scam Lab at 1440 and 390 px, with 0 console errors.
+
+#### v1.1 heritage look (`cc/v11-heritage`, 2026-12-12)
+
+- AD-20: IBM Plex (Sans/Serif/Mono) + Noto Sans Kannada vendored as woff2 with OFL licences; flat stone & brass, hairlines, 4–6px radii, no glows; text labels with a coloured left rule instead of pills; underline sub-tabs; Shop Safe listings as a product table; a hand-made carved-line SVG divider under page titles. Emoji removed (mic button, "Locked").
+- CSS and markup classes only (plus the two emoji strings); landing untouched.
+- QA: 18 routes × 1440/390, 0 errors, 0 overflow, 0 contrast misses; the A01 "Why was this blocked?" check passes in Shop Safe, Guard ON vs OFF, the Watch drawer and Scam Lab.
