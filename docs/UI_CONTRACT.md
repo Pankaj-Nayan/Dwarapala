@@ -183,9 +183,9 @@ All read-only, derived from the Black Box plus demo-side tags. Tags (`simulated`
 
 | Endpoint | Auth | Contract |
 |---|---|---|
-| `GET /demo/feed?after=` | none | Unchanged shape; each entry ALSO has `"request_id"`, `"simulated":bool`, `"city":str\|null` |
+| `GET /demo/feed?after=` | none | Unchanged shape; each entry ALSO has `"request_id"`, `"simulated":bool`, `"city":str\|null`, `"source":"shop\|scamlab\|simulator\|agent"`, `"agent":"scripted\|naive-llm\|isolated-llm"\|null` (`agent` is null for requests that did not come through `/demo/*`, e.g. the agent CLI or MCP) |
 | `GET /demo/feed/{index}` | none | Detail drawer: feed fields + `mandate_id, item_id, item_title, item_category, currency, agent_note, checks:[{check,passed,reason}], prev_hash, record_hash, source` (404 if unknown) |
-| `GET /demo/overview` | none | `{"scoreboard",{chain:{ok,first_bad_index,count,latest_hash}},"approvals":{"pending","expiring_soon"},"mandates":[summary + mandate_id, active],"integrations":{"telegram","razorpay","agent_door","passport"},"alerts":{"count","latest":[Alert]},"latest_blocked":[FeedEntry]}` |
+| `GET /demo/overview` | none | `{"scoreboard",{chain:{ok,first_bad_index,count,latest_hash}},"approvals":{"pending","expiring_soon"},"mandates":[summary + mandate_id, active],"integrations":{"telegram","razorpay","agent_door","passport"},"alerts":{"count","latest":[Alert]},"latest_blocked":[FeedEntry],"totals":{"decisions","authorized","blocked","pending","blocked_amount_paise","simulated"}}` |
 | `GET /demo/alerts` | none | `{"alerts":[Alert],"count"}`; `Alert = {"time","index"\|null,"request_id","amount_paise","payee_vpa","simulated","kind":"fraud_block\|passport_tamper\|rate_limit\|shield_flag\|approval_expiring","severity":"danger\|warn","title"}` (Shield alerts keep the verdict only, never the text) |
 | `GET /demo/large?min_paise=250000` | none | `{"min_paise","decisions":[FeedEntry],"approvals":[{"request_id","index","time","merchant_id","payee_vpa","amount_paise","state":"pending\|approved\|denied\|expired","expires_at","seconds_left"}]}`; `min_paise` 100..10^8 |
 | `GET /demo/map` | none | `{"cities":[{"city","lat","lon","authorized","blocked","pending"}],"untagged","note"}` (locations are SIMULATED) |

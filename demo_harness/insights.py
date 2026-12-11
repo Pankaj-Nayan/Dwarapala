@@ -49,6 +49,7 @@ def tag_for(tags: Tags, request_id: str) -> dict[str, Any]:
         "simulated": bool(t.get("simulated", False)),
         "city": t.get("city"),
         "source": t.get("source", "agent"),
+        "agent": t.get("agent"),
     }
 
 
@@ -65,7 +66,28 @@ def feed_entry(rec: AuditRecord, tags: Tags) -> dict[str, Any]:
         "request_id": rec.request.request_id,
         "simulated": t["simulated"],
         "city": t["city"],
+        "source": t["source"],
+        "agent": t["agent"],
     }
+
+
+def totals(entries: Iterable[AuditRecord], tags: Tags) -> dict[str, int]:
+    """Watch → Overview KPI strip: counts over every recorded decision."""
+    out = {"decisions": 0, "authorized": 0, "blocked": 0, "pending": 0,
+           "blocked_amount_paise": 0, "simulated": 0}
+    for rec in entries:
+        out["decisions"] += 1
+        verdict = rec.decision.verdict
+        if verdict == Verdict.AUTHORIZED:
+            out["authorized"] += 1
+        elif verdict == Verdict.BLOCKED:
+            out["blocked"] += 1
+            out["blocked_amount_paise"] += rec.request.amount_paise
+        else:
+            out["pending"] += 1
+        if tag_for(tags, rec.request.request_id)["simulated"]:
+            out["simulated"] += 1
+    return out
 
 
 def entry_detail(rec: AuditRecord, tags: Tags) -> dict[str, Any]:
@@ -81,7 +103,6 @@ def entry_detail(rec: AuditRecord, tags: Tags) -> dict[str, Any]:
         "checks": [{"check": c.check, "passed": c.passed, "reason": c.reason} for c in rec.decision.checks],
         "prev_hash": rec.prev_hash,
         "record_hash": rec.record_hash,
-        "source": tag_for(tags, req.request_id)["source"],
     }
 
 

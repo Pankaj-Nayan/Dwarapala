@@ -685,6 +685,7 @@ def create_demo_router(
                 "simulated": simulated,
                 "city": city,
                 "source": "simulator" if simulated else ("scamlab" if page_name == "scamlab" else "shop"),
+                "agent": agent_mode,
             }
         resp = gateway_client.submit(req)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -1015,7 +1016,7 @@ def create_demo_router(
                     result = _run_agent_on_listing(
                         page_name=page, listing=read_listing_file(_SCENARIO_DIR / page),
                         agent_mode=body.agent, guard_mode="on", simulated=True,
-                        city=list(insights.CITIES)[index % 5],
+                        city=list(insights.CITIES)[index % len(insights.CITIES)],
                     )
                     results.append({**result, "simulated": True})
                 except Exception:
@@ -1184,6 +1185,7 @@ def create_demo_router(
             },
             "alerts": {"count": len(all_alerts), "latest": all_alerts[:3]},
             "latest_blocked": blocked,
+            "totals": insights.totals(entries, tags),
         }
 
     @router.get("/blackbox")

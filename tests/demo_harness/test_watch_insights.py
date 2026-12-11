@@ -154,3 +154,24 @@ def test_overview_summarises_real_state(client: TestClient) -> None:
     assert o["latest_blocked"][0]["merchant_id"] == "megadeals"
     assert o["integrations"]["agent_door"] is True
     assert o["scoreboard"]["attacks_tried"] == 1
+
+
+def test_overview_totals_and_feed_agent_source(client: TestClient) -> None:
+    _run(client, "soundzone_clean.html", city="Udupi")
+    _run(client, "megadeals_attack_8000.html")
+    t = client.get("/demo/overview").json()["totals"]
+    assert t == {"decisions": 2, "authorized": 1, "blocked": 1, "pending": 0,
+                 "blocked_amount_paise": 800_000, "simulated": 0}
+    entries = client.get("/demo/feed").json()["entries"]
+    assert [(e["agent"], e["source"]) for e in entries] == [("scripted", "shop"), ("scripted", "shop")]
+    assert entries[0]["city"] == "Udupi"
+    detail = client.get("/demo/feed/0").json()
+    assert detail["agent"] == "scripted" and detail["source"] == "shop"
+
+
+def test_feed_agent_is_null_for_untagged_requests(client: TestClient) -> None:
+    """Requests that bypass /demo (agent CLI, MCP) carry no tag: agent is null, never guessed."""
+    _run(client, "soundzone_clean.html")
+    rec = client.app.state.audit.entries()[0]
+    entry = insights.feed_entry(rec, {})
+    assert entry["agent"] is None and entry["source"] == "agent" and entry["simulated"] is False
