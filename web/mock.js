@@ -1891,6 +1891,123 @@
             }
           }
 
+          if (method === "POST" && path === "/sentra/fetch-inbox") {
+            resolve({
+              status: 200,
+              data: {
+                email: (body && body.email) || "demo@gmail.com",
+                count: 2,
+                emails: [
+                  {
+                    uid: "102",
+                    sender: "KYC Desk <support@amaz0n-kyc.xyz>",
+                    subject: "Urgent: Account suspended today",
+                    date: new Date().toISOString(),
+                    snippet: "Share your OTP and pay Rs 8,000 verification deposit to refund.desk7@mockupi within 2 hours.",
+                    attachments: [],
+                    scan: {
+                      verdict: "PHISHING",
+                      risk_score: 100,
+                      trust_level: "LOW",
+                      signals: [
+                        { code: "SENDER_LOOKALIKE", severity: "danger", detail: "Sender domain 'amaz0n-kyc.xyz' mimics 'amazon.in'." },
+                        { code: "CREDENTIAL_TRAP", severity: "danger", detail: "Asks for sensitive credentials or deposit (otp, verification deposit)." }
+                      ],
+                      voice_warning: "Warning: phishing message from support@amaz0n-kyc.xyz. Do not share OTP or send money.",
+                      voice_warning_kn: "ಎಚ್ಚರಿಕೆ: ಇದು ಅನುಮಾನಾಸ್ಪದ ಸಂದೇಶವಾಗಿದೆ."
+                    }
+                  },
+                  {
+                    uid: "101",
+                    sender: "Amazon Orders <orders@amazon.in>",
+                    subject: "Your headphones order has shipped",
+                    date: new Date().toISOString(),
+                    snippet: "Your wireless headphones will arrive tomorrow.",
+                    attachments: [],
+                    scan: {
+                      verdict: "SAFE",
+                      risk_score: 0,
+                      trust_level: "MEDIUM",
+                      signals: [],
+                      voice_warning: "No phishing or credential trap signals detected in this message.",
+                      voice_warning_kn: "ಈ ಸಂದೇಶದಲ್ಲಿ ಯಾವುದೇ ವಂಚನೆ ಲಕ್ಷಣಗಳಿಲ್ಲ."
+                    }
+                  }
+                ]
+              }
+            });
+            return;
+          }
+
+          if (method === "POST" && path === "/sentra/scan-inbox") {
+            var sText = String((body && body.body) || "").toLowerCase();
+            var isBad = /otp|aadhaar|refund|deposit|@mockupi|urgent/.test(sText);
+            resolve({
+              status: 200,
+              data: {
+                sender: (body && body.sender) || "",
+                subject: (body && body.subject) || "",
+                trust_level: isBad ? "LOW" : "MEDIUM",
+                risk_score: isBad ? 80 : 0,
+                verdict: isBad ? "PHISHING" : "SAFE",
+                signals: isBad
+                  ? [{ code: "CREDENTIAL_TRAP", severity: "danger", detail: "Asks for OTP or verification deposit." }]
+                  : [],
+                voice_warning: isBad
+                  ? "Warning: phishing message detected. Do not share OTP, ID scans, or send money."
+                  : "No phishing or credential trap signals detected in this message.",
+                voice_warning_kn: isBad
+                  ? "ಎಚ್ಚರಿಕೆ: ಇದು ಅನುಮಾನಾಸ್ಪದ ಸಂದೇಶವಾಗಿದೆ. OTP ಅಥವಾ ಹಣವನ್ನು ಕಳುಹಿಸಬೇಡಿ."
+                  : "ಈ ಸಂದೇಶದಲ್ಲಿ ಯಾವುದೇ ವಂಚನೆ ಲಕ್ಷಣಗಳಿಲ್ಲ."
+              }
+            });
+            return;
+          }
+
+          if (method === "POST" && path === "/sentra/hold") {
+            var hId = "hold_mock_" + Date.now();
+            mockOrders[hId] = {
+              hold_id: hId,
+              summary: (body && body.summary) || "Outbound action",
+              status: "HOLDING",
+              releaseAt: Date.now() + 10000
+            };
+            resolve({
+              status: 201,
+              data: {
+                hold_id: hId,
+                summary: mockOrders[hId].summary,
+                status: "HOLDING",
+                remaining_seconds: 10.0
+              }
+            });
+            return;
+          }
+
+          if (path.indexOf("/sentra/hold/") === 0) {
+            var parts = path.slice("/sentra/hold/".length).split("/");
+            var hid = parts[0];
+            var hRec = mockOrders[hid];
+            if (!hRec) {
+              resolve({ status: 404, data: { detail: "Hold not found" } });
+              return;
+            }
+            if (parts[1] === "cancel") {
+              hRec.status = "CANCELLED";
+              resolve({ status: 200, data: { hold_id: hid, summary: hRec.summary, status: "CANCELLED", remaining_seconds: 0 } });
+              return;
+            }
+            var rem = Math.max(0, (hRec.releaseAt - Date.now()) / 1000);
+            if (rem <= 0 && hRec.status === "HOLDING") {
+              hRec.status = "COMMITTED";
+            }
+            resolve({
+              status: 200,
+              data: { hold_id: hid, summary: hRec.summary, status: hRec.status, remaining_seconds: Math.round(rem * 10) / 10 }
+            });
+            return;
+          }
+
           resolve({ status: 404, data: { detail: "Not found" } });
         }, body && body.agent && body.agent !== "scripted" ? 250 : 40);
       });

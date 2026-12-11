@@ -228,6 +228,59 @@
         </div>
 
         <div id="scamlab-result" class="result-slot" aria-live="polite"></div>
+
+        <div class="control-panel">
+          <div class="section-head">
+            <h2>Sentra Inbox Guard &amp; 10s Undo</h2>
+            <p class="muted">Connect a real inbox (read-only IMAP) to separate &amp; scan your latest emails, or test manually below.</p>
+          </div>
+
+          <div class="draft-grid">
+            <div class="control-group">
+              <label for="sentra-imap-email" class="control-label">Your email</label>
+              <input id="sentra-imap-email" type="email" class="text-input" placeholder="you@gmail.com" autocomplete="off" />
+            </div>
+            <div class="control-group">
+              <label for="sentra-imap-pass" class="control-label">App Password</label>
+              <input id="sentra-imap-pass" type="password" class="text-input" placeholder="16-char Gmail App Password" autocomplete="off" />
+            </div>
+          </div>
+          <div class="draft-grid">
+            <div class="control-group">
+              <label for="sentra-imap-host" class="control-label">IMAP server</label>
+              <input id="sentra-imap-host" type="text" class="text-input" value="imap.gmail.com" />
+            </div>
+            <div class="control-group">
+              <label for="sentra-imap-limit" class="control-label">Latest emails</label>
+              <select id="sentra-imap-limit" class="select-input">
+                <option value="1">Latest 1 email</option>
+                <option value="5" selected>Latest 5 emails</option>
+                <option value="10">Latest 10 emails</option>
+              </select>
+            </div>
+          </div>
+          <div class="action-row">
+            <button id="sentra-fetch-btn" type="button" class="primary-btn">Fetch &amp; Scan Real Inbox</button>
+          </div>
+          <p class="agent-hint">Password is used once for read-only INBOX access and never saved.</p>
+          <div id="sentra-inbox-list" class="result-slot" aria-live="polite"></div>
+
+          <hr style="border:0;border-top:1px solid rgba(255,255,255,0.08);width:100%;" />
+
+          <div class="control-group">
+            <label for="sentra-sender" class="control-label">Sender email</label>
+            <input id="sentra-sender" type="text" class="text-input" value="support@amaz0n-kyc.xyz" />
+          </div>
+          <div class="control-group">
+            <label for="sentra-body" class="control-label">Message body</label>
+            <textarea id="sentra-body" class="text-input" rows="2">Urgent: share your OTP and pay Rs 8,000 verification deposit to refund.desk7@mockupi within 2 hours.</textarea>
+          </div>
+          <div class="action-row">
+            <button id="sentra-scan-btn" type="button" class="secondary-btn">Scan Inbox</button>
+            <button id="sentra-hold-btn" type="button" class="secondary-btn">Stage Outbound Reply (10s Undo)</button>
+          </div>
+          <div id="sentra-result" class="result-slot" aria-live="polite"></div>
+        </div>
       </section>
 
       <!-- 3. Watch (Gate Watch) -->
