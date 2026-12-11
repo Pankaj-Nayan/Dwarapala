@@ -64,6 +64,11 @@ main{position:relative;z-index:2}
 .scene p{color:var(--muted);font-size:18px;margin:18px 0 0;max-width:44ch}
 .row{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px;align-items:center}
 #money{align-items:flex-end;justify-content:center;text-align:center;padding-bottom:8vh}#money .copy{margin:0 auto;max-width:640px}#money p{margin-left:auto;margin-right:auto}
+.proof{margin-top:24px;border-left:1px solid var(--gold);padding-left:14px;color:var(--muted);font-size:14px}
+.proof dl{display:flex;flex-wrap:wrap;gap:10px 24px;margin:0 0 8px}
+.proof dt{font-size:13px}.proof dd{margin:0;color:var(--gold2);font-weight:600;font-size:21px}
+.proof a{display:inline-block;margin-right:16px;color:var(--gold2)}
+.proof-chain[data-verified="true"]{color:var(--ink)}.proof-chain[data-verified="false"]{color:#FFB9AC}
 .fade{opacity:0;transform:translateY(24px);transition:opacity .9s ease,transform .9s cubic-bezier(.2,.7,.2,1)}.fade.in{opacity:1;transform:none}
 @media(max-width:760px){.scene{align-items:flex-end;padding-bottom:64px;padding-top:52vh}.copy{background:linear-gradient(rgba(10,9,8,0),rgba(10,9,8,.85) 18%);padding-top:28px;margin:0!important}}
 </style>
@@ -89,6 +94,14 @@ main{position:relative;z-index:2}
 <button class="tg" role="switch" aria-checked="true" aria-label="Dwarapala MCP protection"><span class="lbl on">Protected</span><span class="lbl off">Exposed</span><span class="knob"><svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="#3A2204" stroke-width="2.2" aria-hidden="true"><path d="M12 3l8 3.5v5c0 4.6-3.3 8-8 9.5-4.7-1.5-8-4.9-8-9.5v-5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="#FFF1EC" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg></span></button>
 <small>Dwarapala MCP. Switch it off to see what happens without it.</small>
 </div>
+<aside class="proof fade" aria-label="Live audit proof">
+<dl>
+<div><dt>Attacks blocked</dt><dd id="proof-blocked">—</dd></div>
+<div><dt>Saved (would have been paid)</dt><dd id="proof-saved">—</dd></div>
+<div><dt>Decisions logged</dt><dd id="proof-decisions">—</dd></div>
+</dl>
+<a href="/app/#blackbox">Check the Black Box</a><span id="proof-chain" class="proof-chain" role="status">Checking audit log chain…</span>
+</aside>
 </div>
 </section>
 
@@ -148,7 +161,7 @@ main{position:relative;z-index:2}
 <div class="copy">
 <div class="kicker fade">Built like a pillar</div>
 <h2 class="fade">Simple rules, carved in code.</h2>
-<div class="stats fade"><div><b id="st-checks">13</b><span>checks on every payment: shop, payee, risk list, amount, budget, exact price and more</span></div><div><b id="st-blocked">–</b><span id="st-blocked-t">attacks blocked on this server, live</span></div><div><b id="st-chain">–</b><span id="st-chain-t">decisions in the tamper-evident Black Box, live</span></div><div><b>0</b><span>AI models that can move your money</span></div></div>
+<div class="stats fade"><div><b id="st-checks">13</b><span>checks on every payment: shop, payee, risk list, amount, budget, exact price and more</span></div><div><b>0</b><span>AI models that can move your money</span></div></div>
 </div>
 </section>
 

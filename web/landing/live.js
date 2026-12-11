@@ -20,17 +20,23 @@
   }
 
   // ---- live stats -------------------------------------------------------
+  var statsRequest = 0;
   async function refreshStats() {
-    try {
-      var sb = await getJSON("/scoreboard");
-      $("st-blocked").textContent = sb.attacks_blocked + "/" + sb.attacks_tried;
-      $("st-blocked-t").textContent = "attacks blocked on this server, live (" + sb.attacks_paid_without_guard + " would have been paid with the guard off)";
-    } catch (e) { $("st-blocked-t").textContent = "attacks blocked, live (start the server to see numbers)"; }
-    try {
-      var bb = await getJSON("/blackbox");
-      $("st-chain").textContent = String(bb.count);
-      $("st-chain-t").textContent = bb.ok ? "decisions in the tamper-evident Black Box · chain intact" : "decisions in the Black Box · TAMPERED at #" + bb.first_bad_index;
-    } catch (e) { /* keep placeholder */ }
+    var requestId = ++statsRequest;
+    var [scoreboard, blackbox] = await Promise.allSettled([getJSON("/scoreboard"), getJSON("/blackbox")]);
+    if (requestId !== statsRequest) return;
+
+    var sb = scoreboard.value;
+    $("proof-blocked").textContent = sb ? sb.attacks_blocked.toLocaleString("en-IN") : "—";
+    $("proof-saved").textContent = sb && Number.isInteger(sb.blocked_attack_amount_paise)
+      ? rupees(sb.blocked_attack_amount_paise) : "—";
+
+    var bb = blackbox.value;
+    $("proof-decisions").textContent = bb ? bb.count.toLocaleString("en-IN") : "—";
+    var chain = $("proof-chain");
+    var status = bb ? (bb.ok ? "Audit log chain verified ✓" : "Audit log chain broken ✗") : "Audit log unavailable";
+    if (chain.textContent !== status) chain.textContent = status;
+    chain.dataset.verified = bb ? String(bb.ok) : "";
   }
 
   // ---- module cards: live / coming soon --------------------------------
