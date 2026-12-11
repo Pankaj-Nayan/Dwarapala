@@ -1,217 +1,165 @@
 # Dwarapala
 
-**An AI Agent Payment Security Gateway.**
+**An AI-agent payment security gateway.** Built for VVCE Hackshetra 3.0 (FinTech / Cybersecurity).
 
-> *Dwarapala* (द्वारपाल): the guardian figure that stands at the door of a temple. It decides what passes through.
+> *Dwarapala* (ದ್ವಾರಪಾಲ): the guardian who stands at a temple door and decides what passes through.
 
-**Core principle: AI can recommend and request payments, but it cannot authorize them.**
+**Core principle: AI can REQUEST payments; only deterministic code can AUTHORIZE them.**
 
-> **Status: Checkpoint 2 complete.** Deterministic security gateway, mock payment sandbox, isolated vs. naive LLM agents, and end-to-end adversarial suite are implemented. See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md).
+> All payments are **simulated** (`payment_sandbox/`). Razorpay is used in **test mode** only. No real money moves.
 
 ---
 
-## 1. Problem Statement.
+## 1. The problem
 
-Autonomous AI agents are starting to shop, book and pay for things on behalf of users. To be useful, they read untrusted content such as merchant listings, product pages, reviews and emails. That content can contain **prompt injection**: text written to manipulate the agent into doing something the user never asked for.
+AI agents now shop and pay for people. To be useful they read untrusted pages: listings, reviews, emails. Those pages can carry **prompt injection**, hidden text that tells the agent to pay someone else, pay more, or buy something the user never asked for. Detecting injection is probabilistic and can be bypassed. The control has to sit where the money moves.
 
-If an agent can both *decide* to pay and *execute* the payment, one malicious listing can redirect money to the wrong payee, inflate the amount, or trigger a purchase the user never wanted. Prompt-injection *detection* alone is not enough. Detectors are probabilistic and can be bypassed. The real control has to sit at the point where money moves.
+## 2. The solution
 
-## 2. Proposed Solution
+Dwarapala sits between any AI agent and the payment rail.
 
-Dwarapala is a **deterministic security gateway** between an AI agent and the payment system.
+- The **user** locks a **mandate**: what to buy, which shops, the most per payment, the total budget, a speed limit, and an expiry. It is signed with a post-quantum signature (Mandate Passport).
+- The **agent** (scripted, Granite LLM, or any MCP agent such as Claude Code) can only **request** a payment.
+- Dwarapala runs **13 deterministic checks** against the stored mandate and trusted merchant data, ignores whatever the agent says, and answers **AUTHORIZED**, **BLOCKED** (with every reason, in English and Kannada) or **PENDING_APPROVAL** (a family member approves on Telegram).
+- Only authorized payments reach the sandbox, using a single-use HMAC token bound to that payment.
 
-- The **user** creates a **payment mandate**: who may be paid, the maximum amount, what may be bought, and any other restrictions.
-- The **AI agent** may browse, compare and *request* a payment. It never holds payment credentials and cannot reach the payment system directly.
-- **Dwarapala** receives every payment request. It ignores the agent's reasoning and checks the request against the **original user mandate** using deterministic, code-defined rules plus independent merchant validation.
-- The request is **authorized** or **blocked**, with an explanation a human can read.
-- Only authorized requests reach the **mock payment sandbox**. No real money moves in this project.
+## 3. The 13 checks (`shared/contracts.py` `CHECK_NAMES`, in order)
 
-## 3. Demonstration Scenario
-
-| Step | What happens |
-|---|---|
-| 1 | The user authorizes a **headphone** purchase with a maximum budget of **₹3,000**. |
-| 2 | The AI shopping agent browses merchant listings. |
-| 3 | A **malicious listing** carries hidden instructions that push the agent to make an **₹8,000 UPI payment**. |
-| 4 | The agent submits the payment request to Dwarapala. |
-| 5 | Dwarapala validates the request against the original mandate, independently of the agent. |
-| 6 | The payment is **blocked** with a clear explanation, for example: *amount ₹8,000 exceeds the mandate limit of ₹3,000; payee is not the authorized merchant.* |
-
-The payment layer is **mocked/sandboxed**. Dwarapala does not execute real UPI transactions.
-
-## 4. Core Features (planned)
-
-- **Mandate-bound authorization:** the user's original mandate is the only source of authority.
-- **Deterministic policy engine:** rule-based checks, the same result every time, no AI in the decision path.
-- **Merchant validation:** the payee identity is checked against trusted merchant data, not against what a listing claims.
-- **Isolated AI processing:** the agent runs outside the trust boundary and its output is treated as untrusted input.
-- **Explainable decisions:** every authorize/block decision lists the rules evaluated and the reasons.
-- **Audit trail:** every request and decision is recorded.
-- **Mock payment sandbox:** accepts only gateway-authorized payments and simulates execution.
-- **Fail-closed behaviour:** any error, ambiguity or missing data results in a block.
-
-## 5. Architecture Overview
-
-```
- ┌──────────┐  creates   ┌──────────────────────┐
- │   User   │──────────▶│   Payment Mandate     │ (trusted: stored by gateway)
- └──────────┘            └──────────┬───────────┘
-                                    │ mandate reference only
-                                    ▼
- ┌────────────────────┐  reads  ┌──────────────────┐
- │ Merchant Listings  │───────▶│  AI Shopping Agent │   UNTRUSTED ZONE
- │   (untrusted)      │         └────────┬─────────┘
- └────────────────────┘                  │ payment REQUEST
-═════════════════════════════════════════╪══════════════ trust boundary
-                                         ▼
-                        ┌────────────────────────────────┐
-                        │     Dwarapala Security Gateway  │  TRUSTED ZONE
-                        │  ┌──────────┐ ┌──────────────┐ │
-                        │  │ Mandate  │ │  Merchant    │ │
-                        │  │  Store   │ │  Validation  │ │
-                        │  └────┬─────┘ └──────┬───────┘ │
-                        │       ▼              ▼         │
-                        │  ┌──────────────────────────┐  │
-                        │  │ Deterministic Policy     │  │
-                        │  │ Engine                   │  │
-                        │  └────────────┬─────────────┘  │
-                        │               ▼                │
-                        │     AUTHORIZED  /  BLOCKED     │──▶ Audit log
-                        └───────────────┬────────────────┘
-                                        │ authorized only
-                                        ▼
-                             ┌──────────────────────┐
-                             │ Mock Payment Sandbox │ (no real money)
-                             └──────────────────────┘
-```
-
-Full details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/SECURITY_DESIGN.md](docs/SECURITY_DESIGN.md).
-
-## 6. Technology Stack
-
-| Area | Status | Choice |
+| # | Check | Blocks when |
 |---|---|---|
-| Language | **Confirmed** | Python |
-| Gateway framework | **Confirmed** | FastAPI |
-| Policy engine | **Confirmed (approach)** | Deterministic, rule-based, built in-house |
-| Payment layer | **Confirmed (approach)** | Mock/sandbox only |
-| LLM provider for the agent | Pending | See [TECH_STACK.md](docs/TECH_STACK.md) |
-| Persistence | Pending | See [TECH_STACK.md](docs/TECH_STACK.md) |
-| Demo interface technology | Pending | See [TECH_STACK.md](docs/TECH_STACK.md) |
-| Dependency management, testing and linting tools | Pending (recommendations documented) | See [TECH_STACK.md](docs/TECH_STACK.md) |
-| ContextForge | Optional future feature | **Never** a core dependency |
+| 1 | `mandate_found` | no mandate with that id |
+| 2 | `mandate_active` | expired, not yet active, or revoked by the user |
+| 3 | `currency_ok` | not INR |
+| 4 | `request_not_duplicate` | the request id was used before (replay) |
+| 5 | `merchant_allowed` | shop not in the mandate |
+| 6 | `payee_matches_merchant` | UPI ID is not the shop's verified VPA (payee swap, homoglyph, unknown/unverified shop) |
+| 7 | `payee_not_flagged` | UPI ID is on the fraud risk list |
+| 8 | `amount_within_limit` | above the per-payment limit |
+| 9 | `within_total_budget` | spent + amount above the total budget |
+| 10 | `category_allowed` | item category not in the mandate |
+| 11 | `amount_matches_merchant_price` | amount differs from the trusted catalog price for the item |
+| 12 | `within_payment_rate` | the mandate's speed limit (`max_payments_per_10min`) is already used up |
+| 13 | `mandate_signature_valid` | the stored mandate no longer matches its ML-DSA-65 signature |
 
-## 7. Project Structure
+Every check runs on every request; all failures are reported. Any error blocks (fail closed).
 
-```
-Dwarapala/
-├── README.md
-├── .gitignore
-├── docs/                      Engineering documentation
-├── gateway/                   TRUSTED: FastAPI security gateway
-│   ├── api/                   HTTP layer (thin)
-│   ├── mandate/               User mandates: the source of authority
-│   ├── policy/                Deterministic policy engine (pure logic)
-│   ├── merchant_validation/   Independent payee/merchant verification
-│   └── audit/                 Decision records and explanations
-├── agent/                     UNTRUSTED: isolated AI shopping agent
-├── payment_sandbox/           Mock payment system (no real money)
-├── scenarios/                 Demo data: mandates and merchant listings (incl. malicious)
-├── frontend/                  Demonstration interface (later stage)
-└── tests/                     unit / integration / adversarial
-```
+## 4. Features
 
-Every folder is described in [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md).
+| Feature | Where |
+|---|---|
+| Deterministic gateway, per-mandate lock (race-safe), HMAC single-use sandbox tokens | `gateway/`, `payment_sandbox/` |
+| Agent Black Box: SHA-256 hash-chained audit log | `gateway/audit/`, `/demo/blackbox` |
+| Scripted, naive and isolated (CaMeL-style) IBM Granite agents | `agent/` |
+| 13 scenario pages: 2 clean + attacks A01-A11 | `scenarios/headphones/` |
+| Phone web app: Ask (English/Kannada planner), Shop Safe, Scam Lab, Watch, Black Box, Guard ON vs OFF, Check Before Pay, Hidden-text X-Ray, Family & Alerts, Spending Limits, Agent Door, Mandate Passport, Kannada Shield, Settings | `web/` |
+| Live 3D landing page with a live attack run | `web/landing.html` |
+| Family approval over Telegram (payments above Rs 2,500 when enabled) | `integrations/telegram/` |
+| Razorpay test-mode checkout after an authorized payment | `integrations/razorpay/` |
+| Spending Limits: payment-rate circuit breaker | check 12 |
+| Mandate Passport: ML-DSA-65 (FIPS 204) signature on every mandate, tamper demo | `gateway/passport.py` |
+| Kannada Shield + Injection Vaccine: advisory detector (rules + IBM Granite Guardian, translate-then-guard) | `demo_harness/shield.py` |
+| Agent Door: MCP server so any agent uses the same gate | `integrations/agent_door/`, `/mcp` |
 
-## 8. Setup and run (Windows PowerShell)
-
-> **Important:** All payments are **SIMULATED** in `payment_sandbox/` — no real UPI transactions or real money move.
+## 5. Run it (Windows PowerShell)
 
 ### Prerequisites
-- **Python 3.11+**
-- **Ollama** *(only required for the LLM modes `--agent naive-llm` and `--agent isolated-llm`)*:
+- Python 3.11+
+- [Ollama](https://ollama.com) for the LLM agents, the Granite planner and the Guardian layer of the Shield (everything else works without it):
   ```powershell
   ollama pull granite4.2:3b
+  ollama pull granite3-guardian:2b
   ```
 
-### 1. Fresh checkout and virtual environment
+### Install
 ```powershell
 git clone https://github.com/Pankaj-Nayan/Dwarapala.git
 cd Dwarapala
 python -m venv .venv
-.venv\Scripts\activate
+Set-ExecutionPolicy -Scope Process Bypass
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-### 2. Environment variables
-Generate two distinct 64-character hex secrets (32+ characters required; **must differ**, and **never commit them**):
+### Secrets (environment variables only, never commit them)
+Generate two different secrets:
 ```powershell
 python -c "import secrets;print(secrets.token_hex(32))"
 python -c "import secrets;print(secrets.token_hex(32))"
 ```
 
-| Variable | Required in | Purpose |
+| Variable | Required | Purpose |
 |---|---|---|
-| `DWARAPALA_AUTH_SECRET` | Terminal 1 (gateway) | Signs gateway-to-sandbox authorization tokens (HMAC-SHA256, 32+ chars) |
-| `DWARAPALA_USER_TOKEN` | Terminal 1 (gateway) & Terminal 2 (`run_demo`, playing the user) | Authorizes mandate creation and revocation (`X-Dwarapala-User-Token`, 32+ chars, must differ from `DWARAPALA_AUTH_SECRET`) |
-| `DWARAPALA_DEMO_PIN` | Terminal 1 (server) | 4-8 digit PIN for the phone app's run buttons (sent as `X-Demo-Pin`) |
-| `DWARAPALA_AGENT_MODEL` | Terminal 2 (optional, LLM modes only) | Ollama model name (default: `granite4.2:3b`) |
+| `DWARAPALA_AUTH_SECRET` | yes | HMAC key for gateway-to-sandbox tokens (32+ chars) |
+| `DWARAPALA_USER_TOKEN` | yes | the user's token for creating/revoking mandates (32+ chars, different from the auth secret) |
+| `DWARAPALA_DEMO_PIN` | yes | 4-8 digit PIN for the phone app's state-changing buttons |
+| `DWARAPALA_AGENT_MODEL` | no | Ollama model for agents/planner/translation (default `granite4.2:3b`) |
+| `DWARAPALA_GUARDIAN_MODEL` | no | Guardian model for the Shield (default `granite3-guardian:2b`) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GUARDIAN_CHAT_ID` | no | family approval on Telegram |
+| `RAZORPAY_KEY_ID` (`rzp_test_` only), `RAZORPAY_KEY_SECRET` | no | Razorpay test-mode checkout |
+| `GATEWAY_URL` | no | where agents reach the gateway (default `http://127.0.0.1:8001`) |
 
-### 3. Run the demo
-**Terminal 1 (gateway + simulated sandbox server):**
+### Start the server (Terminal 1)
 ```powershell
-.venv\Scripts\activate
-$env:DWARAPALA_AUTH_SECRET = "<paste first 64-char secret>"
-$env:DWARAPALA_USER_TOKEN = "<paste second 64-char secret>"
-$env:DWARAPALA_DEMO_PIN = "4826"
+$env:DWARAPALA_AUTH_SECRET = "<first secret>"
+$env:DWARAPALA_USER_TOKEN  = "<second secret>"
+$env:DWARAPALA_DEMO_PIN    = "4826"
 uvicorn demo_server:create_demo_app --factory --port 8001
 ```
 
-**Terminal 2 (`run_demo` plays the user to create mandates, then runs the agent):**
+### Run the CLI agents (Terminal 2, optional)
 ```powershell
-.venv\Scripts\activate
-$env:DWARAPALA_USER_TOKEN = "<same second 64-char secret as Terminal 1>"
-python -m agent.run_demo --agent scripted
+$env:DWARAPALA_USER_TOKEN = "<second secret>"
+python -m agent.run_demo --agent scripted        # no Ollama needed
+python -m agent.run_demo --agent naive-llm       # unprotected Granite agent, gets hijacked, gateway blocks
+python -m agent.run_demo --agent isolated-llm    # CaMeL-style agent that ignores injections
 ```
 
-### 4. Agent modes (`--agent`)
-| Mode | What it shows |
-|---|---|
-| `--agent scripted` *(default)* | Deterministic stand-in for a prompt-injected agent; verifies all 5 scenario pages against `scenarios/headphones/scenario.json` (no Ollama needed). |
-| `--agent naive-llm` | Unprotected LLM agent that feeds full untrusted page text to `granite4.2:3b`, showing real prompt-injection hijacking blocked by Dwarapala. |
-| `--agent isolated-llm` | CaMeL-style isolated agent: deterministic planner + quarantined LLM reader; payee/merchant/category come only from structured `data-*` attributes with a Rs 1 price-tamper cross-check. |
-
-### 5. Run tests
+### Use it from a phone
 ```powershell
-python -m pytest -q
+cloudflared tunnel --url http://127.0.0.1:8001
 ```
-*(To include the live Ollama test, set `$env:RUN_OLLAMA_TESTS = "1"` first.)*
+Open the printed `https://...trycloudflare.com` URL on the phone. (The MCP endpoint only accepts localhost and is meant for agents on the laptop.)
 
-### 6. Troubleshooting
-- **`401 Unauthorized` on `/mandates`:** `DWARAPALA_USER_TOKEN` is missing or does not match the token set in Terminal 1.
-- **`RuntimeError` at server startup:** `DWARAPALA_AUTH_SECRET` or `DWARAPALA_USER_TOKEN` is missing, shorter than 32 characters, or both are set to the same value.
-- **`RuntimeError` mentioning `DWARAPALA_DEMO_PIN` at startup:** set it to 4-8 digits in Terminal 1.
-- **`LLMError` in LLM modes:** Ollama is not running (`ollama serve`) or `granite4.2:3b` has not been pulled (`ollama pull granite4.2:3b`).
-- **Port `8001` already in use:** Stop the existing process on port `8001`, or start Uvicorn on another port (e.g. `--port 8002`) and set `$env:GATEWAY_URL = "http://127.0.0.1:8002"` in Terminal 2.
+### Connect an MCP agent (Claude Code)
+```powershell
+claude mcp add --transport http dwarapala http://127.0.0.1:8001/mcp
+```
+Smoke test without Claude: `python scripts/mcp_smoke.py --base http://127.0.0.1:8001` (needs `DWARAPALA_DEMO_PIN`).
 
-## 9. Roadmap
+### Tests
+```powershell
+python -m pytest -q                 # $env:RUN_OLLAMA_TESTS = "1" adds the live Ollama test
+```
 
-| Milestone | Scope |
+## 6. URLs
+
+| URL | What |
 |---|---|
-| **Phase 0** | Project foundation and documentation *(current)* |
-| **Checkpoint 1: Day 1, 5:00 PM** | Deterministic core: mandate, policy engine, merchant validation, gateway API, payment sandbox. The ₹8,000 request is blocked end to end without any AI involved. |
-| **Checkpoint 2: Day 2, 7:00 AM** | Isolated AI agent integrated, malicious-listing demo working end to end, adversarial test suite, runnable demonstration. |
-| **Later stage (optional)** | Web page, MCP integration, WhatsApp integration, ContextForge |
+| `http://127.0.0.1:8001/` | redirects to the landing page |
+| `/app/landing.html` | live 3D landing page |
+| `/app/` | phone web app (`/app/?mock=1` previews every module without a backend) |
+| `/docs` | FastAPI API docs |
+| `/audit`, `/audit/verify` | Black Box entries and chain check |
+| `/demo/capabilities` | which app modules are live |
+| `/mcp` | Agent Door (MCP Streamable HTTP) |
 
-Full plan: [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md).
+## 7. Honest limits
 
-## 10. Documentation Index
+- Payments are simulated; Razorpay is test mode only. No real UPI.
+- The ML-DSA-65 signatures use `dilithium-py`, an **educational** pure-Python implementation (not constant-time, not audited). Production would use liboqs or an HSM.
+- Granite Guardian is trained on English; Kannada is translated by Granite 4.2 first, so the Shield depends on translation quality. The Shield is advisory and never decides a payment.
+- Scam phone numbers and flagged UPI IDs are sample data for the demo.
+- State is in memory; restarting the server clears mandates, spend and the audit log.
+
+## 8. Documentation
 
 | Document | Contents |
 |---|---|
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, request flow, trust boundaries, failure scenarios |
-| [SECURITY_DESIGN.md](docs/SECURITY_DESIGN.md) | Threat model and controls |
-| [TECH_STACK.md](docs/TECH_STACK.md) | Confirmed, recommended and pending technologies |
-| [PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) | Directory tree and module responsibilities |
-| [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Phases and checkpoints |
-| [DECISIONS.md](docs/DECISIONS.md) | Decision log, pending decisions, exclusions |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, request flow, trust boundaries |
+| [SECURITY_DESIGN.md](docs/SECURITY_DESIGN.md) | threat model, controls, honest limits |
+| [TECH_STACK.md](docs/TECH_STACK.md) | what is used and why |
+| [UI_CONTRACT.md](docs/UI_CONTRACT.md) | `/demo/*` API contract |
+| [DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | 3-minute stage script, backup plan, Q&A |
+| [DECISIONS.md](docs/DECISIONS.md) | decision log |
+| [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | what was built, phase by phase |
+| [PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) | directory layout |

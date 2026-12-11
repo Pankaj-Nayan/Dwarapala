@@ -1,62 +1,54 @@
 # Dwarapala: Technology Stack
 
-> Status: Phase 0. Only items marked **Confirmed** are decided. Everything else is a **recommendation awaiting approval**, and nothing has been installed.
-> Decision log: [DECISIONS.md](DECISIONS.md)
+> Status: v1.0 as built. Decision log: [DECISIONS.md](DECISIONS.md). The original Phase 0 recommendations were adopted; this page records what is actually used.
 
-## 1. Confirmed Technologies
+## 1. Runtime
 
-| Area | Technology | Notes |
+| Area | Technology | Why |
 |---|---|---|
-| Language | **Python** | Used for the gateway and its components |
-| Gateway web framework | **FastAPI** | Exposes the gateway API |
-| Authorization approach | **Deterministic, rule-based policy engine** built in-house | No LLM in the decision path |
-| AI processing | **Isolated**: separate process outside the trust boundary | The specific LLM/provider is pending |
-| Merchant validation | **In-house component** of the gateway | Backed by a trusted merchant registry |
-| Payment layer | **Mock / sandbox** | No real UPI or payment execution |
+| Language | **Python 3.11+** (developed and tested on 3.14) | One language for the gateway, agents and the demo |
+| Web framework | **FastAPI** + **Uvicorn** | Typed APIs, automatic `/docs`, async lifespan for the Telegram poller and the MCP session manager |
+| Schemas | **Pydantic v2**, `extra="forbid"` | Strict request validation; unknown fields are rejected |
+| Money | integer **paise** (`int`) | Exact comparisons, no floating point |
+| Tokens | **HMAC-SHA256** (standard library) | Single-use gateway-to-sandbox authorization bound to payee, amount, mandate and request |
+| Audit | **SHA-256 hash chain** (standard library) | Agent Black Box, `GET /audit/verify` |
+| Post-quantum signatures | **ML-DSA-65 (FIPS 204)** via `dilithium-py==1.5.1` | Mandate Passport. **Educational** pure-Python library; production would use liboqs or an HSM |
+| Agent protocol | **MCP** official Python SDK `mcp==1.30.0` (FastMCP, stateless Streamable HTTP) | Agent Door at `/mcp`. Pinned to 1.x because 2.x renamed FastMCP |
+| Tests | **pytest**, FastAPI `TestClient` (**httpx**) | 160 tests (1 live-Ollama test is opt-in with `RUN_OLLAMA_TESTS=1`) |
 
-## 2. Recommended Technologies (pending approval)
+The gateway (`gateway/`) depends only on FastAPI, Pydantic, the standard library and `dilithium-py`. **No AI library is imported by `gateway/`.**
 
-These are recommendations only. Each needs explicit approval before Phase 1 uses it.
+## 2. AI (outside the trust boundary)
 
-| Area | Recommendation | Reasoning |
+| Model | Via | Used for |
 |---|---|---|
-| Python version | **3.11 or 3.12** | Current, well supported by FastAPI, good typing features. Avoids bleeding-edge compatibility issues. |
-| Data validation / schemas | **Pydantic v2** | Already a FastAPI dependency, so no new third-party package. Strict schemas (`extra="forbid"`) support the "reject unknown fields" rule. |
-| ASGI server | **Uvicorn** | The standard server used with FastAPI. Small and widely used. |
-| Money representation | **Integer minor units (paise)**, using Python `int` / `decimal` from the standard library | Avoids floating-point rounding. Makes amount comparisons exact. No dependency needed. |
-| Mandate integrity | **HMAC-SHA256** via Python's standard library (`hmac`, `hashlib`) | Detects mandate tampering with no third-party crypto dependency. |
-| Authorization token (gateway → sandbox) | **HMAC-signed, single-use token** (standard library) | Binds the token to payee, amount, mandate and request ID. No JWT library needed. |
-| Testing | **pytest** | De facto Python standard. Supports the unit/integration/adversarial split. |
-| HTTP testing client | **httpx** (via FastAPI's `TestClient`) | Required by FastAPI's test client. |
-| Linting / formatting | **Ruff** | One fast tool for linting and formatting. |
-| Type checking | **mypy** (optional) | Useful for strict typing of the policy engine. |
-| Logging / audit output | **Python `logging`** with structured (JSON-lines) output | Standard library. Enough for a demo audit trail. |
-| Agent ↔ gateway transport | **HTTP/JSON** to the FastAPI endpoint | Enforces process isolation and a typed interface. |
+| **IBM Granite 4.2 3B** (`granite4.2:3b`) | Ollama (local, HTTP `127.0.0.1:11434`) | Naive and isolated shopping agents, the Ask planner (English/Kannada/Kanglish), Kannada-to-English translation for the Shield |
+| **IBM Granite Guardian 3 2B** (`granite3-guardian:2b`) | Ollama | Kannada Shield jailbreak-risk opinion (advisory only) |
 
-### Why so few dependencies?
-This is a security component. Every dependency adds attack surface and review effort. The policy engine in particular should depend only on the Python standard library and the schema library, so that it is easy to audit and to test deterministically.
+Both are optional: without Ollama, the scripted agent, the rules planner and the rules-only Shield still work, and every gateway check is unaffected. Measured on the development laptop: a warm Guardian call took ~0.2 s, a Kannada Shield call (translate + guard) ~16 s, and the first cold call ~50 s.
 
-## 3. Technologies Awaiting Decisions
+## 3. Web
 
-| # | Decision | Options | Recommendation | Considerations |
-|---|---|---|---|---|
-| P1 | **LLM provider / model** for the shopping agent | Anthropic Claude, OpenAI, Google Gemini, a local model (e.g. via Ollama), or a **scripted/simulated agent** | Build against a small provider-agnostic interface. Support a **scripted agent** first so the demo is reproducible, then add one real LLM provider. | API keys, cost, demo reliability (live LLMs are non-deterministic), offline demo requirement |
-| P2 | **Agent framework** | Plain provider SDK, LangChain/LangGraph, other agent frameworks | **Plain SDK, no framework** | Frameworks add dependencies and hide control flow. The agent is simple. |
-| P3 | **Persistence** for mandates, merchant registry, transaction state and audit | In-memory, JSON files, SQLite, PostgreSQL | **In-memory + JSON fixture files** for the checkpoints. SQLite later if persistence is needed. | No database is required to show the security property. A real DB adds setup time. |
-| P4 | **Dependency management** | pip + `requirements.txt`, uv, Poetry | **uv** or **pip + requirements.txt** | Team familiarity. Reproducible lock files. |
-| P5 | **Demonstration interface** | CLI/terminal output, FastAPI's auto-generated `/docs` page, minimal static HTML page, React/Vue SPA | **CLI demo script + FastAPI `/docs`** for the checkpoints. A web page is a later-stage feature. | The full web page is explicitly later-stage. |
-| P6 | **Code layout / packaging** | Top-level packages (current structure), `src/` layout, single `pyproject.toml` vs. one per component | **Single `pyproject.toml`, top-level packages** | Simplicity vs. enforced separation between components |
-| P7 | **Mandate creation channel** for the demo | Scenario/fixture file, gateway admin endpoint, UI form | **Scenario file** loaded by the gateway at start-up | Must not be reachable by the agent |
-| P8 | **Process topology** | Gateway + sandbox in one process (separate modules) vs. separate processes | **Separate processes** if time allows, otherwise separate modules with token enforcement | Stronger isolation vs. demo simplicity |
-| P9 | **Containerization** | None, Docker / Docker Compose | **None for checkpoints** | Not needed to show the core property |
-| P10 | **CI** | None, GitHub Actions | **GitHub Actions running pytest** (later) | The repo is on GitHub; low cost |
-
-## 4. Explicitly Not in the Core Stack
-
-| Technology | Status |
+| Area | Technology |
 |---|---|
-| **ContextForge** | Optional advanced feature in the future. **Never** a dependency of the gateway. |
-| Real UPI / payment gateway SDKs | Excluded. Payments are mocked. |
-| MCP SDK | Later-stage integration only |
-| WhatsApp Business API / messaging SDKs | Later-stage integration only |
-| Any LLM library inside `gateway/` | Excluded by design. The gateway must not depend on AI. |
+| Phone app | Plain HTML/CSS/JavaScript (`web/`), no framework, no build step; module-driven via `/demo/capabilities`; `?mock=1` offline mode |
+| Landing page | Three.js, vendored with GLTFLoader (`web/landing/vendor/`, MIT licence); no CDN |
+| Only CDN | Razorpay `checkout.js` (test mode) |
+| Phone access | `cloudflared tunnel --url http://127.0.0.1:8001` |
+
+## 4. Optional integrations
+
+| Integration | Technology | Needs |
+|---|---|---|
+| Family approval | Telegram Bot API (long polling, standard library HTTP) | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GUARDIAN_CHAT_ID` |
+| Checkout | Razorpay test mode | `RAZORPAY_KEY_ID` (`rzp_test_` only), `RAZORPAY_KEY_SECRET` |
+
+## 5. Deliberately not used
+
+| Technology | Why not |
+|---|---|
+| Any LLM library inside `gateway/` | The gateway must not depend on AI |
+| Agent frameworks (LangChain etc.) | Hidden control flow; the agents are small |
+| A database | In-memory state is enough to show the security property (see honest limits in [SECURITY_DESIGN.md](SECURITY_DESIGN.md)) |
+| Real UPI / payment SDKs | Payments are simulated |
+| WhatsApp, ContextForge | Stretch goals |
