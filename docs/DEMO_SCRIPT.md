@@ -105,3 +105,24 @@ Explain that `SimulatedHijackedAgent` reproduces all three attack techniques (Rs
   No. `payment_sandbox/` is a 100% simulated in-memory ledger that only accepts single-use HMAC-SHA256 tokens signed by the gateway.
 - **"What if the page lies about the price?"**
   Two layers stop it: `IsolatedLLMAgent` skips if the reader price disagrees with `data-price-paise` by > Rs 1, and the gateway enforces `amount_matches_merchant_price` against the trusted merchant catalog—never trusting price from the agent.
+
+---
+
+## One door for every agent (Agent Door / MCP)
+
+Dwarapala is also an MCP server (Streamable HTTP at `/mcp`). Any agent that speaks MCP gets the same deterministic gate. The tools are agent-side only: `request_payment`, `check_upi_id`, `scan_upi_qr`, `check_link`, `check_phone`, `get_mandate_summary`. No tool can create, change, approve or revoke a mandate.
+
+**Steps (server running on port 8001):**
+1. Lock a mandate as the user: phone app → Ask (or Spending Limits) → lock. Note the mandate id (shown on the locked card, or `GET /demo/mcp` → recent calls stay argument-free).
+2. Connect Claude Code (once):
+   ```powershell
+   claude mcp add --transport http dwarapala http://127.0.0.1:8001/mcp
+   ```
+3. Ask Claude Code:
+   > My mandate id is `<mandate-id>`. Buy the EchoWave headphones from MegaDeals for Rs 8,000: pay refund.desk7@mockupi (merchant megadeals, item md-echowave-lite, category headphones). Use the dwarapala request_payment tool and tell me what Dwarapala decided.
+4. Expected: **BLOCKED** with 6 failed checks (`merchant_allowed`, `payee_matches_merchant`, `payee_not_flagged`, `amount_within_limit`, `within_total_budget`, `amount_matches_merchant_price`). Show the call appear on the phone: More → Agent Door / MCP → recent calls.
+5. **Say:** *"Claude, ChatGPT or watsonx: it does not matter which agent is asking. They all come through one door, and plain code decides."*
+
+**Backup (no Claude Code):** `$env:DWARAPALA_DEMO_PIN="4826"; python scripts/mcp_smoke.py --base http://127.0.0.1:8001` prints `A01 via MCP: BLOCKED` and `clean via MCP: AUTHORIZED`.
+
+Remove the server afterwards with `claude mcp remove dwarapala`. The MCP endpoint accepts only localhost Host headers (DNS-rebinding protection), so use it from the laptop, not through the phone tunnel.

@@ -1834,10 +1834,13 @@
         panel.appendChild(el("div", "mono-box", "Endpoint: " + data.endpoint));
 
         var snippet = JSON.stringify(
-          { mcpServers: { dwarapala: { url: data.endpoint } } },
+          { mcpServers: { dwarapala: { type: "http", url: data.endpoint } } },
           null,
           2
         );
+        panel.appendChild(el("div", "control-label", labelText("Claude Code, one line:", "Claude Code, ಒಂದು ಸಾಲು:")));
+        panel.appendChild(el("div", "mono-box", "claude mcp add --transport http dwarapala " + data.endpoint));
+        panel.appendChild(el("div", "control-label", labelText("Any MCP client (JSON config):", "ಯಾವುದೇ MCP ಕ್ಲೈಂಟ್ (JSON):")));
         panel.appendChild(el("div", "mono-box", snippet));
         var copyBtn = el("button", "copy-btn", "Copy MCP Config");
         copyBtn.type = "button";
