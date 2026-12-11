@@ -75,9 +75,10 @@ curl.exe http://127.0.0.1:8001/audit/verify
 Expected: `{"ok":true,...}` — **Say:** *"Every decision is hash-chained; we show the latest hash to the user."*
 
 ```powershell
-curl.exe -i -X POST http://127.0.0.1:8001/mandates -H "Content-Type: application/json" -d "{}"
+$body = @{mandate_id="agent-made"; purpose="agent wrote this itself"; allowed_categories=@("headphones"); allowed_merchants=@("megadeals"); max_amount_paise=900000; total_budget_paise=900000; created_at="2026-12-11T00:00:00Z"; expires_at="2026-12-31T00:00:00Z"} | ConvertTo-Json
+try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8001/mandates -ContentType "application/json" -Body $body } catch { "HTTP " + $_.Exception.Response.StatusCode.value__ }
 ```
-Expected: `HTTP/1.1 401 Unauthorized` — **Say:** *"Creating a mandate without the user token returns 401 — the agent can't write its own permission slip."*
+Expected: `HTTP 401` — **Say:** *"Creating a mandate without the user token returns 401 — the agent can't write its own permission slip, even when it asks for Rs 9,000 at MegaDeals."*
 
 ---
 
