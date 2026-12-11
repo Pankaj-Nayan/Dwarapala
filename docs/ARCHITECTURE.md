@@ -1,5 +1,11 @@
 # Dwarapala: System Architecture
 
+The v1.1 admin extension uses the existing AdminStore SQLite database. admin/backend.py exposes guarded workflows, admin/analysis.py resolves evidence and calculates label metrics, admin/trusted.py builds complete registry snapshots, and admin/health.py provides cached probes and request counters. demo_server.py composes these services and injects advisory configuration into the existing demo and MCP check engines.
+
+Gateway requests use the application registry snapshot. A trusted edit commits the overlay and audit together, then publishes a complete snapshot under a process lock. Family approval re-evaluates all gateway checks against the current registry, mandate and signature while accounting for its already-reserved spend and rate slot. Approved payments retain the existing HMAC and sandbox execution path.
+
+AdminStore adds an evidence table to its existing schema. Nested store operations participate in an outer BEGIN IMMEDIATE transaction, allowing atomic validation, before/after capture and audit. Reports carry source hashes and immutable evidence snapshots. Cases and labels persist independently of the in-memory gateway lifetime. Deployment remains one application process because gateway state and registry publication are local to that process.
+
 > Status: Implemented through Checkpoint 2. Matches `gateway/`, `agent/`, `payment_sandbox/`, and `shared/contracts.py`.
 > Related: [SECURITY_DESIGN.md](SECURITY_DESIGN.md) · [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) · [DECISIONS.md](DECISIONS.md)
 

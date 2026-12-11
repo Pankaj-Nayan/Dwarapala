@@ -109,7 +109,8 @@ def create_admin_routers(
         require_pin(x_demo_pin)
         ok, bad, count = store.verify_audit()
         return {
-            "entries": store.list_audit(target or None, limit=limit),
+            "entries": [{**entry, "before": None, "after": None, "reason": "Administrative change"}
+                        for entry in store.list_audit(target or None, limit=limit)],
             "verify": {"ok": ok, "first_bad_index": bad, "count": count},
             "latest_hash": store.latest_audit_hash(),
         }

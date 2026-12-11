@@ -1673,6 +1673,14 @@
           }
           card.appendChild(row);
         });
+        if (res.parsed) {
+          (res.parsed.fields || []).forEach(function (field) {
+            card.appendChild(el("p", "finding-row", field.label + " · " + field.value));
+          });
+        }
+        (res.scam_types || []).forEach(function (type) {
+          card.appendChild(el("p", "finding-row danger", type));
+        });
         card.appendChild(el("p", "muted", res.disclaimer || "A low score does not guarantee safety"));
         out.appendChild(card);
       } catch (err) {
@@ -2401,7 +2409,14 @@
 
     var about = el("div", "split-box");
     about.appendChild(el("h3", "", "About Dwarapala"));
-    about.appendChild(el("p", "muted", "Dwarapala AI Payment Security Gateway · Module Shell v2.0"));
+    about.appendChild(el("p", "muted", "Dwarapala AI Payment Security Gateway · v1.1"));
+    about.appendChild(
+      el(
+        "p",
+        "muted",
+        "Built for VVCE Hackshetra 3.0 (FinTech & Cybersecurity) with IBM Granite. Payments are simulated in a sandbox; Razorpay runs in test mode only."
+      )
+    );
     var landingLink = el("a", "pill pill-gold", "Open Landing Overview");
     landingLink.href = "landing.html";
     about.appendChild(landingLink);

@@ -147,6 +147,7 @@ def alerts(
     for rec in entries:
         failed = {c.check for c in rec.decision.checks if not c.passed}
         base = {
+            "report_key": "decision/" + rec.record_hash,
             "time": rec.decision.decided_at.isoformat(),
             "index": rec.index,
             "request_id": rec.request.request_id,
@@ -170,6 +171,7 @@ def alerts(
                 "time": ev["time"], "index": None, "request_id": None, "amount_paise": None,
                 "payee_vpa": None, "simulated": False, "kind": "shield_flag", "severity": "warn",
                 "title": f"Kannada Shield flagged text (score {ev['score']}, {ev['language']}, {ev['model']})",
+                "report_key": ev.get("report_key"),
             })
     for ap in approvals(entries, now):
         if ap["state"] == "pending" and ap["seconds_left"] <= expiring_within_s:
@@ -178,6 +180,7 @@ def alerts(
                 "amount_paise": ap["amount_paise"], "payee_vpa": ap["payee_vpa"],
                 "simulated": tag_for(tags, ap["request_id"])["simulated"], "kind": "approval_expiring",
                 "severity": "warn", "title": f"Family approval expires in {ap['seconds_left']} s",
+                "report_key": "decision/" + entries[ap["index"]].record_hash,
             })
     out.sort(key=lambda a: a["time"], reverse=True)
     return out

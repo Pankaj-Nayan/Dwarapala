@@ -9,6 +9,7 @@ changed or turned off.
 from __future__ import annotations
 
 from typing import Any
+import math
 
 SETTING_KEY = "thresholds"
 
@@ -42,7 +43,7 @@ def current(store: Any | None) -> dict[str, Any]:
     if store is None:
         return dict(DEFAULTS)
     saved = store.get_setting(SETTING_KEY, {}) or {}
-    return {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+    return validate(dict(DEFAULTS), saved)
 
 
 def _num(key: str, value: Any) -> Any:
@@ -50,6 +51,8 @@ def _num(key: str, value: Any) -> Any:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{key} must be a number")
+    if not math.isfinite(value):
+        raise ValueError(f"{key} must be finite")
     if key != "shield_cutoff":
         if isinstance(value, float) and not value.is_integer():
             raise ValueError(f"{key} must be a whole number")

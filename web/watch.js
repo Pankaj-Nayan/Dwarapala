@@ -96,7 +96,14 @@
       body.appendChild(list);
       var hook = window.DWARAPALA_REPORT_HOOK;
       if (hook) {
-        hook(body, ctx, { kind: "decision", index: d.index, verdict: d.verdict, summary: d.verdict + " " + ctx.formatInr(d.amount_paise) + " to " + d.payee_vpa });
+        hook(body, ctx, {
+          kind: "decision",
+          index: d.index,
+          verdict: d.verdict,
+          record_hash: d.record_hash,
+          report_key: d.record_hash ? "decision/" + d.record_hash : null,
+          summary: d.verdict + " " + ctx.formatInr(d.amount_paise) + " to " + d.payee_vpa
+        });
       }
     } catch (err) {
       ctx.clearNode(body);

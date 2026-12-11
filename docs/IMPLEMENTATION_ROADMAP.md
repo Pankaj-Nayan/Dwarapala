@@ -133,3 +133,43 @@ These are **not** core deliverables. Each must plug in from the outside, and the
 | V1 Audit | Baseline v1.0 (26e3dcb), 159 passed + 1 skipped. Mapped each extension to files/APIs; no code. | 159 + 1 skipped |
 | V2 Foundation | `admin/` (token validation at startup, `/admin/session`, `/admin/audit`, `/demo/admin-audit`), `AdminStore` (sqlite3, hash-chained admin audit, schema for settings, trusted overlay, QR history, cases, labels); sub-tab component (`web/sections.js` registry, existing view = default tab), `#module/subtab` deep links with fallback and Back-to-landing; Settings → Admin unlock. | 178 + 1 skipped (+19) |
 | V3 Watch | `demo_harness/insights.py` (read-only views over the Black Box + demo tags); `/demo/overview`, `/demo/alerts`, `/demo/large`, `/demo/map`, `/demo/feed/{index}`; feed entries gain `request_id`, `simulated`, `city`; optional simulated `city` on `/demo/run`. `web/watch.js`: Overview above the Live feed (click-through), All / Alerts filter, detail drawer with every check, Large payments (approval states + countdown, read-only), offline SVG Karnataka map labelled SIMULATED. Fixed a v1.0 race that showed feed entries twice on first load. | 188 + 1 skipped (+10) |
+
+#### Handover audit (2026-12-11)
+
+The worktree started clean on `cc/v11-scamlab-check` at `5de1631d9311f209ab7f790f58aabf2ca14ff22a`, matching the handover and the local remote-tracking ref. The V2 and V3 merges are in its ancestry. The local release tag is `v1.0`. Git shows identical `web/landing.html`, `web/landing/`, `gateway/`, `shared/`, `agent/` and `payment_sandbox/` paths at `v1.0` and audited HEAD.
+
+| Work | Verified repository state |
+|---|---|
+| Feed duplication | The V3 browser code serializes polls and filters previously seen indices. An isolated Node check of the actual polling function passed with overlapping initial calls and a replayed index. Browser rendering against a running server remains unverified. |
+| Check Before Pay QR | The PIN-protected `POST /demo/check` returns labelled UPI fields and named scam types. The existing UI renders score and findings. Parsed field and scam-type rendering, scan recording, history and scam-type ranking are pending. `AdminStore` already provides bounded QR history storage and aggregation. |
+| Demo risk thresholds | The evaluator supports custom cut-offs, keeps the red/amber defaults at 65/30, keeps danger findings red and preserves the invalid-phone amber floor. `admin/thresholds.py` provides bounds, a key allowlist, ordering validation and change-direction helpers. `POST /demo/check` still uses defaults. Threshold write routes, audited persistence wiring, Spending Limits controls and other settings consumers are pending. |
+| V4 Scam Lab | Existing single-scenario runs and V3 Watch tags provide foundations. Traffic simulation controls, pattern summaries and their tests are pending. |
+| V5 Black Box and Spending Limits | The admin store has cases, reports, notes, labels and trusted overlays. Existing Black Box and mandate limit screens are present. Case workflows, Learning views, threshold controls and trusted lists/rules integration are pending. |
+| V6 Settings | Admin unlock, audit display, demo reset and About already exist. System status, About credit and the export/admin reset routes and UI are pending. The store has export and admin reset methods. |
+| V6b Landing | The v1.0 page has six curated cards with module-level links. The app registry has 14 modules and supports module/subtab routes. Accurate copy, a count tied to the released module set and links to the new sections remain pending. |
+| V7–V8 and preview | The UI contract covers the foundation and Watch. V4 onward documentation, final QA and the v1.1 tag remain pending. Mock mode has existing QR fixtures and a basic feed. New QR fields and Watch/admin endpoint parity are missing. |
+
+Independent verification with `..venvScriptspython.exe -m pytest -ra` returned **188 passed, 1 skipped** (opt-in live Ollama). A separate in-process API probe used a temporary store and ephemeral process credentials. It verified PIN enforcement, the additive QR fields, danger and amber floors under raised cut-offs, bound and protected-key rejection, and all 13 gateway checks in the contract. The probe also confirmed zero history records after a QR check and HTTP 500 for a malformed QR URI. Port 8001 showed no listener in the audit session, and the HTTP request could not connect. The admin token was absent in the session's process, user and machine scopes. No running server was identified or altered. Live browser and live Ollama checks are outstanding.
+
+Implementation risks to carry forward
+
+- Handle malformed QR input at the advisory API boundary and test a controlled response. Review duplicate fields, decoded text, and amount normalization before storing parsed QR data. Limit persisted and exported data to fields needed for the feature. Keep QR links and notes inert in the UI.
+- Keep settings validation and audited writes consistent under concurrent updates. Preserve admin token checks and write reasons. The demo-PIN audit endpoint currently returns full audit entries, including before/after values and reasons. Review the fields exposed there before adding sensitive records.
+- Keep the simulator on the existing sandbox path and label its results throughout Watch and preview. Preserve consent, mandates, agent isolation, payment authorization and all 13 gateway checks when integrating settings, learning or trusted overlays.
+- Review export access, reset scope and audit retention before exposing the existing store methods. Use an isolated data directory for local QA.
+
+Next implementation task, pending approval
+
+1. Finish the Phase 4 Check Before Pay QR path first. Handle malformed QR input, render the existing parsed fields and scam-type labels, and connect successful QR evaluations to the existing history store. Add PIN-protected history and scam-type summaries, clearly labelled mock equivalents, the API contract and focused regressions for malformed inputs, access control, storage and aggregation.
+2. Finish Phase 4 with sandbox traffic simulation and pattern views using the existing tags and Watch data, with preview support and tests.
+3. Complete Phase 5 against the existing admin store and section registry, then Phase 6 Settings and Phase 6b landing content and links. Run regression checks after each meaningful slice.
+4. Finish release documentation and QA, including an approved live environment for mobile and desktop checks, an explicit landing diff against `v1.0`, and the `v1.1` tag after validation.
+
+The subsequent UPI Shield integration targets 12 modules. Command Center, AI Model Learning, Risk Intelligence (Fraud Patterns + Adaptive Thresholds), UPI Operations (UPI Integrations + System Monitoring), Cards Simulator, Large Value Monitor, Live Monitor (Live Transactions + Live Alerts), Payment Map, QR Intelligence, Case Management (Fraud Reports + Cases), Fraud Rules and Settings. Trace dependencies before any consolidation. The internal redesign follows that integration and uses warm golden-yellow frosted glass, rounded cards, professional typography and responsive layouts. Preserve the released landing page during the internal redesign.
+
+#### Continuation completion (2026-12-11)
+
+- **Backend verification & cleanup**: Verified all `/admin/*` endpoints (`reports`, `cases`, `labels`, `learning`, `thresholds`, `trusted`, `system-status`, `export`, `reset`) and `/demo/*` endpoints (`simulate`, `patterns`, `qr/history`, Watch endpoints). Removed duplicate `_gateway_revoke_mandate` definition in `demo_harness/router.py`.
+- **Frontend v1.1 integration (14 modules preserved)**: Added `web/blackbox.js` (`#blackbox/cases`, `#blackbox/learning`, `DWARAPALA_REPORT_HOOK` in Watch drawer), `web/limits.js` (`#limits/thresholds`, `#limits/trusted`), and `web/settings.js` (`#settings/status`, Export JSON and Admin Reset inside `#settings/admin`). Updated `web/watch.js`, `web/app.js` (About copy), `web/index.html`, and `web/mock.js` (Watch + Admin mock parity).
+- **Landing deck & internal UI redesign**: Updated `web/landing.html` within restricted diff bounds (8 factual cards, `TAB` map, `01 / 08` counters, `540vh` `#modules` height; `web/landing/` untouched). Applied warm golden-yellow frosted-glass redesign to `web/styles.css`.
+- **QA**: Full pytest (`216 passed, 1 skipped` live Ollama opt-in), `node --check` on all 10 `web/*.js`, `git diff --check`, live HTTP verification across all `/demo` and `/admin` routes, and headless Edge verification at `1440x900`, `390x844`, and `360x740` (0 console errors, 0 page errors, 0 horizontal overflow).

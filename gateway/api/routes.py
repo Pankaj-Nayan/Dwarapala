@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from threading import Lock
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -91,12 +91,14 @@ class ApprovalManager:
         secret_bytes: bytes,
         clock: Callable[[], datetime],
         rail: PaymentRail | None = None,
+        revalidate: Callable[[PaymentRequest, int], Decision] | None = None,
     ) -> None:
         self._store = store
         self._audit = audit
         self._secret_bytes = secret_bytes
         self._clock = clock
         self._rail = rail
+        self._revalidate = revalidate
         self._lock = Lock()
         self._responses: dict[str, PaymentResponse] = {}
         self._pending: dict[str, _PendingApproval] = {}
@@ -220,12 +222,33 @@ class ApprovalManager:
                     self._responses[request_id] = resp
                 return resp
 
+            reviewed = current_pending.decision
+            if self._revalidate is not None:
+                try:
+                    reviewed = self._revalidate(current_pending.request, current_pending.reserved_paise)
+                    if tuple(check.check for check in reviewed.checks) != CHECK_NAMES:
+                        raise RuntimeError("Incomplete approval revalidation")
+                except Exception:
+                    reviewed = _fail_closed_decision(current_pending.request, now, reason="Approval revalidation failed")
+                if reviewed.verdict == Verdict.BLOCKED:
+                    self._store.release_spend(current_pending.request.mandate_id, current_pending.reserved_paise)
+                    self._store.release_payment(current_pending.request.mandate_id, request_id)
+                    try:
+                        self._audit.record(current_pending.request, reviewed)
+                    except Exception:
+                        reviewed = _fail_closed_decision(current_pending.request, now, reason="Audit log unavailable - blocked for safety")
+                    response = PaymentResponse(decision=reviewed, transaction=None)
+                    with self._lock:
+                        self._pending.pop(request_id, None)
+                        self._responses[request_id] = response
+                    return response
+
             token = _sign_request(self._secret_bytes, current_pending.request)
             approved_decision = Decision(
                 request_id=current_pending.request.request_id,
                 mandate_id=current_pending.request.mandate_id,
                 verdict=Verdict.AUTHORIZED,
-                checks=current_pending.decision.checks
+                checks=reviewed.checks
                 + (
                     CheckResult(
                         check="family_approval",
@@ -426,7 +449,7 @@ def build_router(
             )
 
     @router.post("/payment-requests", response_model=PaymentResponse)
-    def submit_payment_request(request: PaymentRequest) -> PaymentResponse | JSONResponse:
+    def submit_payment_request(request: PaymentRequest, http_request: Request) -> PaymentResponse | JSONResponse:
         now = clock()
         is_duplicate = store.consume_request_id(request.request_id)
 
@@ -456,7 +479,8 @@ def build_router(
 
             try:
                 facts = merchant_validation.validate_payee(
-                    request.merchant_id, request.payee_vpa, item_id=request.item_id
+                    request.merchant_id, request.payee_vpa, item_id=request.item_id,
+                    registry=http_request.app.state.registry,
                 )
                 decision = policy.evaluate(
                     request,

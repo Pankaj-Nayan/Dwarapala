@@ -24,6 +24,11 @@ import hmac
 
 from admin import AdminStore, validate_admin_token_env
 from admin.router import create_admin_routers
+from admin.backend import create_backend_router
+from admin.trusted import build as build_trusted
+from admin.health import Health, Monitor
+from admin import thresholds
+from demo_harness.check import evaluate_check
 from agent.llm import LLMProvider
 from demo_harness import create_demo_router
 from demo_harness.router import _validate_pin_env
@@ -110,7 +115,13 @@ def create_demo_app(
             "revoked": store.is_revoked(mandate_id),
         }
 
-    agent_door = AgentDoor(summary_provider=_mandate_summary)
+    def advisory_check(kind, value):
+        current_app = app_ref["app"]
+        settings = thresholds.current(current_app.state.admin_store)
+        return evaluate_check(kind, value, red_min=settings["check_red_min"], amber_min=settings["check_amber_min"],
+                              trusted_data=current_app.state.registry.snapshot())
+
+    agent_door = AgentDoor(summary_provider=_mandate_summary, check_provider=advisory_check)
     mcp_app = agent_door.mcp.streamable_http_app()  # creates the session manager
 
     @asynccontextmanager
@@ -120,8 +131,10 @@ def create_demo_app(
         telegram_notifier.start()
         try:
             async with agent_door.mcp.session_manager.run():
+                fastapi_app.state.mcp_running = True
                 yield
         finally:
+            fastapi_app.state.mcp_running = False
             telegram_notifier.stop()
 
     app = create_app(
@@ -130,6 +143,10 @@ def create_demo_app(
         lifespan=_lifespan,
     )
     app_ref["app"] = app
+    app.state.health = Health()
+    app.state.model_providers = {"agent": type(llm_provider).__name__ if llm_provider else "OllamaProvider",
+                                 "guardian": type(guardian_provider).__name__ if guardian_provider else "OllamaGuardian"}
+    app.add_middleware(Monitor, health=app.state.health)
     app.state.agent_door = agent_door
     telegram_notifier.set_resolver(
         lambda request_id, approve: app.state.approvals.resolve(
@@ -141,22 +158,26 @@ def create_demo_app(
     def root_redirect() -> RedirectResponse:
         return RedirectResponse(url="/app/landing.html")
 
+    admin_store = admin_store if admin_store is not None else AdminStore()
+    app.state.admin_store = admin_store
+    thresholds.current(admin_store)  # Validate persisted settings before accepting traffic.
+    app.state.registry = build_trusted(admin_store)
     app.include_router(
         create_demo_router(
             app.state.audit,
             llm_provider=llm_provider,
             notifier=telegram_notifier,
             guardian_provider=guardian_provider,
+            admin_store=admin_store,
         ),
         prefix="/demo",
     )
-    admin_store = admin_store if admin_store is not None else AdminStore()
-    app.state.admin_store = admin_store
     admin_router, admin_views = create_admin_routers(
         admin_store, admin_token=admin_token, require_pin=_make_pin_guard()
     )
     app.include_router(admin_router, prefix="/admin")
     app.include_router(admin_views, prefix="/demo")
+    app.include_router(create_backend_router(app, admin_token), prefix="/admin")
     app.mount("/mcp", mcp_app, name="mcp")  # Agent Door: MCP Streamable HTTP
     app.add_middleware(_McpExactPath)
     if _WEB_DIR.is_dir():

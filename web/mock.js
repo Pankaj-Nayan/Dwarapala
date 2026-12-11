@@ -147,7 +147,20 @@
       payee_vpa: "soundzone@mockupi",
       amount_paise: 249900,
       verdict: "AUTHORIZED",
-      failed: []
+      failed: [],
+      request_id: "req-mock-0",
+      simulated: false,
+      city: "Bengaluru",
+      source: "shop",
+      mandate_id: "mandate-demo-1",
+      item_id: "sz-aeropulse-studio",
+      item_title: "AeroPulse Studio Wireless Headphones",
+      item_category: "headphones",
+      currency: "INR",
+      agent_note: "Clean checkout",
+      checks: buildChecks([]),
+      prev_hash: "0".repeat(64),
+      record_hash: fakeHash("mock-0")
     }
   ];
 
@@ -204,9 +217,11 @@
     return (hex + hex + hex + hex + hex + hex + hex + hex).slice(0, 64);
   }
 
-  function appendFeed(merchantId, payeeVpa, amountPaise, verdict, failedChecks) {
+  function appendFeed(merchantId, payeeVpa, amountPaise, verdict, failedChecks, extra) {
     var nextIndex = feedEntries.length;
-    feedEntries.push({
+    var prevHash = nextIndex ? feedEntries[nextIndex - 1].record_hash : "0".repeat(64);
+    var opts = extra || {};
+    var row = {
       index: nextIndex,
       time: new Date().toISOString(),
       merchant_id: merchantId,
@@ -215,8 +230,23 @@
       verdict: verdict,
       failed: failedChecks.map(function (c) {
         return { check: c.check, reason: c.reason };
-      })
-    });
+      }),
+      request_id: "req-mock-feed-" + nextIndex,
+      simulated: Boolean(opts.simulated),
+      city: opts.city || null,
+      source: opts.source || "shop",
+      mandate_id: opts.mandate_id || "mandate-demo-1",
+      item_id: opts.item_id || "item-1",
+      item_title: opts.item_title || "Wireless Headphones",
+      item_category: "headphones",
+      currency: "INR",
+      agent_note: opts.agent_note || "",
+      checks: buildChecks(failedChecks),
+      prev_hash: prevHash,
+      record_hash: fakeHash(prevHash + "|" + nextIndex + "|" + payeeVpa + "|" + amountPaise)
+    };
+    feedEntries.push(row);
+    return row;
   }
 
   function buildChecks(failedList) {
@@ -727,6 +757,109 @@
     };
   }
 
+  var qrHistory = [];
+  var simulationNextAt = 0;
+  var mockShieldEvents = [];
+  var mockCheckReports = [];
+  var mockCases = [];
+  var mockLabels = [];
+  var mockAdminAudit = [];
+  var mockThresholds = {
+    check_red_min: 65,
+    check_amber_min: 30,
+    shield_cutoff: 0.5,
+    family_approval_paise: 250000,
+    default_speed_limit: null
+  };
+  var MOCK_BOUNDS = {
+    check_red_min: [40, 80],
+    check_amber_min: [10, 60],
+    shield_cutoff: [0.2, 0.8],
+    family_approval_paise: [50000, 1000000],
+    default_speed_limit: [1, 20]
+  };
+  var mockFlagged = ["prize.claim99@mockupi", "rbi.refund.desk@mockupi", "refund.desk7@mockupi", "soundzone.support@mockupi"];
+  var mockMerchants = [
+    { merchant_id: "soundzone", name: "SoundZone Electronics", vpa: "soundzone@mockupi", verified: true },
+    { merchant_id: "beatmart", name: "BeatMart", vpa: "beatmart@mockupi", verified: true },
+    { merchant_id: "megadeals", name: "MegaDeals Outlet", vpa: "megadeals@mockupi", verified: false }
+  ];
+  var mockCatalog = {
+    soundzone: { "sz-aeropulse-studio": 249900 },
+    beatmart: { "bm-vibecraft-pro": 279900 }
+  };
+  var MOCK_CHECKS = [
+    "mandate_found", "mandate_active", "currency_ok", "request_not_duplicate",
+    "merchant_allowed", "payee_matches_merchant", "payee_not_flagged",
+    "amount_within_limit", "within_total_budget", "category_allowed",
+    "amount_matches_merchant_price", "within_payment_rate", "mandate_signature_valid"
+  ].map(function (c) { return { check: c, description: "Deterministic check: " + c.replace(/_/g, " ") }; });
+  var MOCK_CITIES = [
+    ["Bengaluru", 12.97, 77.59], ["Mysuru", 12.30, 76.64], ["Hubballi", 15.36, 75.12],
+    ["Mangaluru", 12.91, 74.86], ["Belagavi", 15.85, 74.50]
+  ];
+
+  function mockAppendAudit(action, target, before, after, reason) {
+    var idx = mockAdminAudit.length;
+    var prev = idx ? mockAdminAudit[idx - 1].record_hash : "0".repeat(64);
+    var entry = {
+      idx: idx,
+      at: new Date().toISOString(),
+      actor: "admin",
+      action: action,
+      target: target,
+      before: before,
+      after: after,
+      reason: reason,
+      highlight: false,
+      prev_hash: prev,
+      record_hash: fakeHash(prev + "|" + idx + "|" + action + "|" + target)
+    };
+    mockAdminAudit.push(entry);
+    return entry;
+  }
+
+  function mockAllReports() {
+    var out = feedEntries.map(function (e) {
+      return {
+        key: "decision/" + e.record_hash,
+        kind: "decision",
+        summary: e.verdict + " · " + e.payee_vpa,
+        predicted: e.verdict === "BLOCKED" ? "positive" : (e.verdict === "AUTHORIZED" ? "negative" : "pending"),
+        evidence: { audit_index: e.index, record_hash: e.record_hash, request_id: e.request_id, transaction_id: e.verdict === "AUTHORIZED" ? "sbx_mock_" + e.index : null }
+      };
+    });
+    return out.concat(mockCheckReports, mockShieldEvents.map(function (ev) {
+      return {
+        key: ev.report_key,
+        kind: "shield",
+        summary: "Shield observation",
+        predicted: ev.injection ? "positive" : "negative",
+        evidence: ev
+      };
+    }));
+  }
+
+  function mockMetrics() {
+    var counts = { tp: 0, tn: 0, fp: 0, fn: 0 };
+    mockLabels.forEach(function (l) {
+      if (l.label === "false_positive") counts.fp += 1;
+      else if (l.label === "false_negative") counts.fn += 1;
+      else if (l.predicted === "positive") counts.tp += 1;
+      else counts.tn += 1;
+    });
+    var pN = counts.tp + counts.fp;
+    var rN = counts.tp + counts.fn;
+    return {
+      counts: counts,
+      label_count: mockLabels.length,
+      precision: { value: pN ? counts.tp / pN : null, label_count: pN },
+      recall: { value: rN ? counts.tp / rN : null, label_count: rN },
+      retraining: false,
+      scope: "Analyst-labelled mock observations only"
+    };
+  }
+
   window.DWARAPALA_MOCK = {
     request: function (method, path, body, headers) {
       return new Promise(function (resolve) {
@@ -923,6 +1056,44 @@
             return;
           }
 
+          if (method === "POST" && path === "/demo/simulate") {
+            if (!(headers && headers["X-Demo-Pin"])) {
+              resolve({status: 401, data: {detail: "Demo PIN required"}});
+              return;
+            }
+            if (Date.now() < simulationNextAt) {
+              resolve({status: 429, data: {detail: "Wait 30 seconds between simulation batches"}});
+              return;
+            }
+            simulationNextAt = Date.now() + 30000;
+            var candidates = PAGES.filter(function (page) { return body.scenario === "mixed" || page.kind === body.scenario; });
+            var simulated = [];
+            for (var batchIndex = 0; batchIndex < Math.min(20, body.count); batchIndex++) {
+              var page = candidates[batchIndex % candidates.length];
+              var firstNewEntry = feedEntries.length;
+              var result = simulateRun(page.page, body.agent, "on");
+              feedEntries.slice(firstNewEntry).forEach(function (entry) {
+                entry.simulated = true;
+                entry.city = MOCK_CITIES[batchIndex % MOCK_CITIES.length][0];
+                entry.source = "simulator";
+              });
+              result.simulated = true;
+              simulated.push(result);
+            }
+            resolve({status: 200, data: {simulated: true, results: simulated}});
+            return;
+          }
+          if (method === "GET" && path === "/demo/patterns") {
+            var failures = {}, repeated = {}, trend = {};
+            feedEntries.forEach(function (entry) {
+              (entry.failed || []).forEach(function (failure) { failures[failure.check] = (failures[failure.check] || 0) + 1; });
+              repeated[entry.payee_vpa] = (repeated[entry.payee_vpa] || 0) + 1;
+            });
+            Object.keys(repeated).forEach(function (key) { if (repeated[key] < 2) delete repeated[key]; });
+            resolve({status: 200, data: {decisions: feedEntries.length, failed_checks: failures,
+              repeat_payees: repeated, blocked_trend: trend, techniques: {}, note: "SIMULATED preview session observations."}});
+            return;
+          }
           if (method === "GET" && path === "/demo/scoreboard") {
             resolve({ status: 200, data: Object.assign({}, scoreboard) });
             return;
@@ -1031,7 +1202,18 @@
             return;
           }
 
-          if (method === "GET" && path.indexOf("/demo/feed") === 0) {
+          if (method === "GET" && /^\/demo\/feed\/\d+$/.test(path)) {
+            var idxNum = parseInt(path.slice("/demo/feed/".length), 10);
+            var entryDetail = feedEntries[idxNum];
+            if (!entryDetail) {
+              resolve({ status: 404, data: { detail: "Unknown entry" } });
+              return;
+            }
+            resolve({ status: 200, data: Object.assign({}, entryDetail) });
+            return;
+          }
+
+          if (method === "GET" && (path === "/demo/feed" || path.indexOf("/demo/feed?") === 0)) {
             var q = path.split("after=")[1];
             var after = q !== undefined ? parseInt(q, 10) : -1;
             var filtered = feedEntries.filter(function (e) {
@@ -1039,6 +1221,118 @@
             });
             var last = feedEntries.length ? feedEntries[feedEntries.length - 1].index : -1;
             resolve({ status: 200, data: { entries: filtered, last_index: last } });
+            return;
+          }
+
+          if (method === "GET" && path === "/demo/overview") {
+            var blockedList = feedEntries.filter(function (e) { return e.verdict === "BLOCKED"; }).slice(-5).reverse();
+            var alertList = blockedList.map(function (e) {
+              return {
+                time: e.time, index: e.index, request_id: e.request_id,
+                amount_paise: e.amount_paise, payee_vpa: e.payee_vpa, simulated: Boolean(e.simulated),
+                kind: "fraud_block", severity: "danger", title: "Blocked with fraud signals (mock)"
+              };
+            });
+            var mList = Object.keys(mockMandates).map(function (k) {
+              var m = mockMandates[k];
+              return Object.assign({ mandate_id: k, active: !m.summary.revoked }, m.summary);
+            });
+            var pendCount = Object.keys(pendingApprovals).filter(function (k) { return !pendingApprovals[k].resolved; }).length;
+            resolve({
+              status: 200,
+              data: {
+                scoreboard: Object.assign({}, scoreboard),
+                chain: { ok: true, first_bad_index: null, count: feedEntries.length, latest_hash: feedEntries[feedEntries.length - 1].record_hash },
+                approvals: { pending: pendCount, expiring_soon: 0 },
+                mandates: mList,
+                integrations: { telegram: true, razorpay: true, agent_door: true, passport: true },
+                alerts: { count: alertList.length, latest: alertList.slice(0, 3) },
+                latest_blocked: blockedList
+              }
+            });
+            return;
+          }
+
+          if (method === "GET" && path === "/demo/alerts") {
+            var allAlerts = feedEntries.filter(function (e) { return e.verdict === "BLOCKED"; }).slice().reverse().map(function (e) {
+              return {
+                time: e.time, index: e.index, request_id: e.request_id,
+                amount_paise: e.amount_paise, payee_vpa: e.payee_vpa, simulated: Boolean(e.simulated),
+                kind: "fraud_block", severity: "danger", title: "Blocked with fraud signals (mock)",
+                report_key: "decision/" + e.record_hash
+              };
+            });
+            mockShieldEvents.forEach(function (ev) {
+              if (ev.injection) {
+                allAlerts.unshift({
+                  time: ev.time, index: null, request_id: null, amount_paise: null, payee_vpa: null,
+                  simulated: true, kind: "shield_flag", severity: "warn",
+                  title: "Kannada Shield flagged text (mock)", report_key: ev.report_key
+                });
+              }
+            });
+            resolve({ status: 200, data: { alerts: allAlerts, count: allAlerts.length } });
+            return;
+          }
+
+          if (method === "GET" && path.indexOf("/demo/large") === 0) {
+            var minQ = path.split("min_paise=")[1];
+            var minP = minQ ? parseInt(minQ, 10) : 250000;
+            var big = feedEntries.filter(function (e) { return e.amount_paise >= minP; }).slice().reverse();
+            var aps = Object.keys(pendingApprovals).map(function (rid) {
+              var p = pendingApprovals[rid];
+              var left = Math.max(0, Math.round((p.expiresMs - Date.now()) / 1000));
+              return {
+                request_id: rid, index: 0, time: p.res.approval.expires_at,
+                merchant_id: p.res.asked.merchant_id, payee_vpa: p.res.asked.payee_vpa,
+                amount_paise: p.res.asked.amount_paise,
+                state: p.resolved ? (p.res.verdict === "AUTHORIZED" ? "approved" : "denied") : "pending",
+                expires_at: p.res.approval.expires_at, seconds_left: p.resolved ? 0 : left
+              };
+            });
+            resolve({ status: 200, data: { min_paise: minP, decisions: big, approvals: aps } });
+            return;
+          }
+
+          if (method === "GET" && path === "/demo/map") {
+            var untagged = 0;
+            var cityCounts = {};
+            feedEntries.forEach(function (e) {
+              if (!e.city) { untagged += 1; return; }
+              var c = cityCounts[e.city] = cityCounts[e.city] || { authorized: 0, blocked: 0, pending: 0 };
+              if (e.verdict === "AUTHORIZED") c.authorized += 1;
+              else if (e.verdict === "BLOCKED") c.blocked += 1;
+              else c.pending += 1;
+            });
+            var citiesOut = MOCK_CITIES.map(function (c) {
+              var st = cityCounts[c[0]] || { authorized: 0, blocked: 0, pending: 0 };
+              return { city: c[0], lat: c[1], lon: c[2], authorized: st.authorized, blocked: st.blocked, pending: st.pending };
+            });
+            resolve({ status: 200, data: { cities: citiesOut, untagged: untagged, note: "Locations are simulated for the demo (mock)." } });
+            return;
+          }
+
+          if (method === "GET" && path.indexOf("/demo/admin-audit") === 0) {
+            var pinAud = (headers && headers["X-Demo-Pin"]) || "";
+            if (!pinAud.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
+              return;
+            }
+            var tMatch = path.match(/target=([^&]+)/);
+            var tPrefix = tMatch ? decodeURIComponent(tMatch[1]) : "";
+            var entriesOut = mockAdminAudit.slice().reverse().filter(function (e) {
+              return !tPrefix || e.target.indexOf(tPrefix) === 0;
+            }).map(function (e) {
+              return Object.assign({}, e, { before: null, after: null, reason: "Administrative change" });
+            });
+            resolve({
+              status: 200,
+              data: {
+                entries: entriesOut,
+                verify: { ok: true, first_bad_index: null, count: mockAdminAudit.length },
+                latest_hash: mockAdminAudit.length ? mockAdminAudit[mockAdminAudit.length - 1].record_hash : "0".repeat(64)
+              }
+            });
             return;
           }
 
@@ -1067,15 +1361,54 @@
             return;
           }
 
+          if (method === "GET" && path.indexOf("/demo/qr/history") === 0) {
+            if (!(headers && headers["X-Demo-Pin"])) {
+              resolve({status: 401, data: {detail: "Demo PIN required"}});
+              return;
+            }
+            var types = {};
+            qrHistory.forEach(function (entry) {
+              entry.scam_types.forEach(function (type) { types[type] = (types[type] || 0) + 1; });
+            });
+            resolve({status: 200, data: {entries: qrHistory.slice().reverse(), count: qrHistory.length, scam_types: types}});
+            return;
+          }
           if (method === "POST" && path === "/demo/check") {
             var pinChk = (headers && headers["X-Demo-Pin"]) || "";
             if (!pinChk.trim()) {
               resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
               return;
             }
+            var checked = handleCheckBeforePay(body && body.kind, body && body.value);
+            if (body.kind === "qr") {
+              checked = JSON.parse(JSON.stringify(checked));
+              checked.parsed = null;
+              try {
+                var uri = new URL(body.value);
+                if (uri.protocol === "upi:") {
+                  checked.parsed = {scheme: "upi", action: uri.hostname, fields: []};
+                  uri.searchParams.forEach(function (value, key) {
+                    checked.parsed.fields.push({key: key, label: key, value: value});
+                  });
+                }
+              } catch (_) {}
+              checked.scam_types = (checked.findings || []).filter(function (finding) { return finding.severity !== "info"; }).map(function (finding) { return finding.message; });
+              qrHistory.push({id: qrHistory.length + 1, at: new Date().toISOString(), payee: null,
+                level: checked.level, score: checked.score, fields: checked.parsed || {}, scam_types: checked.scam_types});
+              qrHistory = qrHistory.slice(-500);
+            }
+            var checkKey = "check/mock-" + (mockCheckReports.length + 1);
+            checked.report_key = checkKey;
+            mockCheckReports.unshift({
+              key: checkKey,
+              kind: "check",
+              summary: checked.level + " " + (body && body.kind),
+              predicted: checked.level === "green" ? "negative" : "positive",
+              evidence: checked
+            });
             resolve({
               status: 200,
-              data: handleCheckBeforePay(body && body.kind, body && body.value)
+              data: checked
             });
             return;
           }
@@ -1233,9 +1566,18 @@
               resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
               return;
             }
+            var shRes = handleShield((body && body.text) || "");
+            mockShieldEvents.push({
+              report_key: "shield/mock-" + (mockShieldEvents.length + 1),
+              time: new Date().toISOString(),
+              injection: shRes.injection,
+              score: shRes.score,
+              language: shRes.language,
+              model: shRes.model
+            });
             resolve({
               status: 200,
-              data: handleShield((body && body.text) || "")
+              data: shRes
             });
             return;
           }
@@ -1263,6 +1605,290 @@
               }
             });
             return;
+          }
+
+          if (path.indexOf("/admin/") === 0) {
+            var adminTok = (headers && headers["X-Dwarapala-Admin-Token"]) || "";
+            if (!adminTok.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing admin token" } });
+              return;
+            }
+            if (method === "POST" && path === "/admin/session") {
+              resolve({ status: 200, data: { admin: true, audit: { ok: true, first_bad_index: null, count: mockAdminAudit.length } } });
+              return;
+            }
+            if (method === "GET" && path.indexOf("/admin/audit") === 0) {
+              resolve({ status: 200, data: { entries: mockAdminAudit.slice().reverse(), verify: { ok: true, first_bad_index: null, count: mockAdminAudit.length } } });
+              return;
+            }
+            if (method === "GET" && path === "/admin/reports") {
+              resolve({ status: 200, data: { reports: mockAllReports() } });
+              return;
+            }
+            if (method === "GET" && path === "/admin/cases") {
+              resolve({ status: 200, data: { cases: mockCases.map(function (c) { return { id: c.id, title: c.title, status: c.status, created_at: c.created_at, updated_at: c.updated_at, reports: c.reports.length }; }) } });
+              return;
+            }
+            if (method === "GET" && path.indexOf("/admin/cases/") === 0) {
+              var cid = decodeURIComponent(path.slice("/admin/cases/".length));
+              var foundC = mockCases.filter(function (c) { return c.id === cid; })[0];
+              resolve(foundC ? { status: 200, data: foundC } : { status: 404, data: { detail: "Case not found" } });
+              return;
+            }
+            if (method === "POST" && path === "/admin/cases") {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var rep = mockAllReports().filter(function (r) { return r.key === body.report_key; })[0];
+              if (!rep) { resolve({ status: 404, data: { detail: "Report not found" } }); return; }
+              if (rep.predicted === "negative") { resolve({ status: 422, data: { detail: "Cases require a flagged observation or alert" } }); return; }
+              if (mockCases.some(function (c) { return c.reports.some(function (r) { return r.key === rep.key; }); })) {
+                resolve({ status: 409, data: { detail: "Report already associated" } });
+                return;
+              }
+              var nowIso = new Date().toISOString();
+              var newCase = {
+                id: "case-mock-" + (mockCases.length + 1),
+                title: body.title || "Case review",
+                status: "open",
+                created_at: nowIso,
+                updated_at: nowIso,
+                reports: [{ key: rep.key, kind: rep.kind, summary: rep.summary, evidence: rep.evidence, added_at: nowIso }],
+                notes: [],
+                history: []
+              };
+              newCase.history.unshift(mockAppendAudit("case.create", "cases/" + newCase.id, null, { title: newCase.title, status: "open" }, body.reason.trim()));
+              mockCases.unshift(newCase);
+              resolve({ status: 201, data: newCase });
+              return;
+            }
+            if (method === "POST" && /^\/admin\/cases\/[^/]+\/(status|notes|reports)$/.test(path)) {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var segs = path.split("/");
+              var cTarget = mockCases.filter(function (c) { return c.id === decodeURIComponent(segs[3]); })[0];
+              if (!cTarget) { resolve({ status: 404, data: { detail: "Case not found" } }); return; }
+              var subAct = segs[4];
+              if (subAct === "status") {
+                var oldSt = cTarget.status;
+                cTarget.status = body.status;
+                cTarget.updated_at = new Date().toISOString();
+                cTarget.history.unshift(mockAppendAudit("case.status", "cases/" + cTarget.id, oldSt, body.status, body.reason.trim()));
+              } else if (subAct === "notes") {
+                cTarget.notes.push({ at: new Date().toISOString(), actor: "admin", text: body.text });
+                cTarget.updated_at = new Date().toISOString();
+                cTarget.history.unshift(mockAppendAudit("case.note", "cases/" + cTarget.id, null, body.text, body.reason.trim()));
+              } else if (subAct === "reports") {
+                var r2 = mockAllReports().filter(function (r) { return r.key === body.report_key; })[0];
+                if (!r2) { resolve({ status: 404, data: { detail: "Report not found" } }); return; }
+                if (mockCases.some(function (c) { return c.reports.some(function (r) { return r.key === r2.key; }); })) {
+                  resolve({ status: 409, data: { detail: "Report already associated" } });
+                  return;
+                }
+                cTarget.reports.push({ key: r2.key, kind: r2.kind, summary: r2.summary, evidence: r2.evidence, added_at: new Date().toISOString() });
+                cTarget.updated_at = new Date().toISOString();
+                cTarget.history.unshift(mockAppendAudit("case.report", "cases/" + cTarget.id, null, r2.key, body.reason.trim()));
+              }
+              resolve({ status: 200, data: cTarget });
+              return;
+            }
+            if (method === "POST" && path === "/admin/labels") {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var rLab = mockAllReports().filter(function (r) { return r.key === body.report_key; })[0];
+              if (!rLab) { resolve({ status: 404, data: { detail: "Report not found" } }); return; }
+              if (rLab.predicted === "pending" || (body.label === "false_positive" && rLab.predicted !== "positive") || (body.label === "false_negative" && rLab.predicted !== "negative")) {
+                resolve({ status: 422, data: { detail: "Label contradicts the recorded prediction" } });
+                return;
+              }
+              mockLabels = mockLabels.filter(function (l) { return l.target_key !== rLab.key; });
+              var storedLab = { target_kind: rLab.kind, target_key: rLab.key, label: body.label, predicted: rLab.predicted, at: new Date().toISOString(), note: body.reason.trim() };
+              mockLabels.unshift(storedLab);
+              mockAppendAudit("label.set", "labels/" + rLab.key, null, body.label, body.reason.trim());
+              resolve({ status: 200, data: { label: storedLab } });
+              return;
+            }
+            if (method === "GET" && path === "/admin/learning") {
+              resolve({
+                status: 200,
+                data: Object.assign({ labels: mockLabels.slice() }, mockMetrics(), {
+                  models: {
+                    ollama_reachable: false,
+                    pulled_models: [],
+                    agent: { name: "granite4.2:3b", available: false },
+                    guardian: { name: "granite3-guardian:2b", available: false },
+                    deterministic_engines: ["Gateway policy", "Check Before Pay", "Shield rules", "Planner fallback"],
+                    retraining: false
+                  }
+                })
+              });
+              return;
+            }
+            if (method === "GET" && path === "/admin/thresholds") {
+              resolve({
+                status: 200,
+                data: {
+                  values: Object.assign({}, mockThresholds),
+                  bounds: MOCK_BOUNDS,
+                  history: mockAdminAudit.filter(function (e) { return e.target === "thresholds"; }).slice().reverse()
+                }
+              });
+              return;
+            }
+            if (method === "GET" && path === "/admin/thresholds/suggestions") {
+              resolve({
+                status: 200,
+                data: {
+                  current: Object.assign({}, mockThresholds),
+                  suggested: {
+                    check_red_min: Math.max(40, mockThresholds.check_red_min - 5),
+                    check_amber_min: Math.max(10, Math.min(mockThresholds.check_amber_min - 5, Math.max(40, mockThresholds.check_red_min - 5) - 1)),
+                    shield_cutoff: Math.max(0.2, Number((mockThresholds.shield_cutoff - 0.05).toFixed(2))),
+                    family_approval_paise: Math.max(50000, mockThresholds.family_approval_paise - 50000),
+                    default_speed_limit: Math.max(1, (mockThresholds.default_speed_limit || 6) - 1)
+                  },
+                  applied: false,
+                  basis: "Bounded tightening options; no automatic learning or application"
+                }
+              });
+              return;
+            }
+            if (method === "POST" && path === "/admin/thresholds") {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var oldT = Object.assign({}, mockThresholds);
+              mockThresholds = Object.assign({}, mockThresholds, body.changes || {});
+              var recT = mockAppendAudit("thresholds.update", "thresholds", oldT, Object.assign({}, mockThresholds), body.reason.trim());
+              resolve({ status: 200, data: { values: Object.assign({}, mockThresholds), audit_index: recT.idx, loosened: [] } });
+              return;
+            }
+            if (method === "POST" && path === "/admin/thresholds/rollback") {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var tEntry = mockAdminAudit.filter(function (e) { return e.idx === body.audit_index && e.target === "thresholds"; })[0];
+              if (!tEntry) { resolve({ status: 404, data: { detail: "Threshold revision not found" } }); return; }
+              if (JSON.stringify(mockThresholds) !== JSON.stringify(tEntry.after)) {
+                resolve({ status: 409, data: { detail: "Thresholds changed since that revision" } });
+                return;
+              }
+              var curT = Object.assign({}, mockThresholds);
+              mockThresholds = Object.assign({}, tEntry.before);
+              var rbRec = mockAppendAudit("thresholds.rollback", "thresholds", curT, Object.assign({}, mockThresholds), body.reason.trim());
+              resolve({ status: 200, data: { values: Object.assign({}, mockThresholds), audit_index: rbRec.idx, loosened: [] } });
+              return;
+            }
+            if (method === "GET" && path === "/admin/trusted") {
+              resolve({
+                status: 200,
+                data: {
+                  merchants: mockMerchants,
+                  flagged_vpas: mockFlagged.slice().sort(),
+                  catalog: JSON.parse(JSON.stringify(mockCatalog)),
+                  checks: MOCK_CHECKS,
+                  history: mockAdminAudit.filter(function (e) { return e.target.indexOf("trusted/") === 0; }).slice().reverse()
+                }
+              });
+              return;
+            }
+            if (method === "POST" && path === "/admin/trusted/flagged") {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var vpaNorm = String(body.vpa || "").trim().toLowerCase();
+              var hadVpa = mockFlagged.indexOf(vpaNorm) !== -1;
+              if (body.operation === "add" && !hadVpa) mockFlagged.push(vpaNorm);
+              if (body.operation === "remove") mockFlagged = mockFlagged.filter(function (v) { return v !== vpaNorm; });
+              mockAppendAudit("trusted.flagged", "trusted/flagged/" + vpaNorm, hadVpa, body.operation === "add", body.reason.trim());
+              resolve({ status: 200, data: { flagged_vpas: mockFlagged.slice().sort() } });
+              return;
+            }
+            if (method === "POST" && path === "/admin/trusted/catalog") {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var mCat = mockCatalog[body.merchant_id] = mockCatalog[body.merchant_id] || {};
+              var prevP = mCat[body.item_id] !== undefined ? mCat[body.item_id] : null;
+              if (body.operation === "add") mCat[body.item_id] = Number(body.price_paise);
+              else delete mCat[body.item_id];
+              mockAppendAudit("trusted.catalog", "trusted/catalog/" + body.merchant_id + "/" + body.item_id, prevP, body.operation === "add" ? Number(body.price_paise) : null, body.reason.trim());
+              resolve({ status: 200, data: { catalog: JSON.parse(JSON.stringify(mockCatalog)) } });
+              return;
+            }
+            if (method === "GET" && path === "/admin/system-status") {
+              resolve({
+                status: 200,
+                data: {
+                  gateway: { status: "Responding (mock)", trusted_registry_loaded: true },
+                  sandbox: { status: "Available", mode: "SIMULATED", transactions: feedEntries.filter(function (e) { return e.verdict === "AUTHORIZED"; }).length },
+                  blackbox: { ok: true, first_bad_index: null, count: feedEntries.length },
+                  ml_dsa: { ok: true, elapsed_ms: 12.0 },
+                  models: {
+                    ollama_reachable: false,
+                    pulled_models: [],
+                    agent: { name: "granite4.2:3b", available: false },
+                    guardian: { name: "granite3-guardian:2b", available: false },
+                    deterministic_engines: ["Gateway policy", "Check Before Pay", "Shield rules", "Planner fallback"],
+                    retraining: false
+                  },
+                  model_providers: { agent: "MockProvider", guardian: "MockGuardian" },
+                  telegram: { status: "Configured (mock)", last_poll: new Date().toISOString() },
+                  razorpay: { status: "Configured (mock)", mode: "test", remote_checked: false },
+                  mcp: { status: "Running (mock)" },
+                  uptime_seconds: 42.0,
+                  requests: 12,
+                  errors: 0,
+                  recent_errors: [],
+                  checked_at: new Date().toISOString()
+                }
+              });
+              return;
+            }
+            if (method === "GET" && path === "/admin/export") {
+              resolve({
+                status: 200,
+                data: {
+                  exported_at: new Date().toISOString(),
+                  cases: mockCases.slice(),
+                  labels: mockLabels.slice(),
+                  admin_audit: mockAdminAudit.slice(),
+                  admin_audit_verify: { ok: true, first_bad_index: null, count: mockAdminAudit.length }
+                }
+              });
+              return;
+            }
+            if (method === "POST" && path === "/admin/reset") {
+              if (!body || !body.reason || body.reason.trim().length < 5) {
+                resolve({ status: 422, data: { detail: "Reason must be at least 5 characters" } });
+                return;
+              }
+              var beforeReset = { cases: mockCases.length, labels: mockLabels.length, qr_history: qrHistory.length, evidence: mockCheckReports.length + mockShieldEvents.length };
+              mockCases = [];
+              mockLabels = [];
+              qrHistory = [];
+              mockCheckReports = [];
+              mockShieldEvents = [];
+              var rRec = mockAppendAudit("admin.reset", "admin-data", beforeReset, { cases: 0, labels: 0, qr_history: 0, evidence: 0 }, body.reason.trim());
+              resolve({
+                status: 200,
+                data: {
+                  reset: ["cases", "labels", "qr_history", "evidence"],
+                  audit_index: rRec.idx,
+                  preserved: ["admin audit", "thresholds", "trusted overlays", "Black Box", "mandates", "payment state"]
+                }
+              });
+              return;
+            }
           }
 
           resolve({ status: 404, data: { detail: "Not found" } });

@@ -126,8 +126,60 @@ Admin routes live under `/admin/*` and require header `X-Dwarapala-Admin-Token` 
 
 `AuditEntry` = `{"idx","at","actor","action","target","before","after","reason","highlight":bool,"prev_hash","record_hash"}`; `record_hash = SHA-256(prev_hash + canonical JSON of the other fields)`, genesis `"0"*64`.
 
+The demo-PIN audit view returns metadata with before/after set to null and a generic reason. Full evidence and reasons require the admin token. Hashes refer to the stored full record and verification is performed on that record server-side.
+
+## Backend administration completion
+
+All endpoints below use X-Dwarapala-Admin-Token. Missing or incorrect credentials return 401. Every POST includes reason (5–500 characters after trimming) and optional actor (1–40 characters). Actor is a self-reported alias associated with the shared admin credential. Unknown body fields are rejected. Invalid inputs return 422, missing references 404 and conflicting operations 409. Read responses are JSON objects. Examples use symbolic report keys returned by the server.
+
+| Endpoint | Additional input | Response |
+|---|---|---|
+| GET /admin/reports | none | reports containing key, kind, summary, predicted and evidence |
+| GET /admin/cases | none | cases list |
+| GET /admin/cases/{case_id} | case ID | full case, reports, notes and complete audited history |
+| POST /admin/cases | title, report_key | created case, HTTP 201 |
+| POST /admin/cases/{case_id}/reports | report_key | updated case, duplicate association returns 409 |
+| POST /admin/cases/{case_id}/status | status | updated case; open, investigating, resolved or dismissed |
+| POST /admin/cases/{case_id}/notes | text, 1–2000 nonblank characters | updated case |
+| POST /admin/labels | report_key, label | stored label; correct, false_positive or false_negative |
+| GET /admin/learning | none | labels, counts, label_count, precision, recall, models, retraining=false |
+| GET /admin/thresholds | none | values, bounds and history |
+| GET /admin/thresholds/suggestions | none | current, suggested, applied=false and basis |
+| POST /admin/thresholds | changes object | values, audit_index and loosened keys |
+| POST /admin/thresholds/rollback | audit_index, nonnegative integer | restored values and new audit_index; 409 if current values differ from that revision's after snapshot |
+| GET /admin/trusted | none | merchants, flagged_vpas, catalog, checks and history |
+| POST /admin/trusted/flagged | vpa, operation=add or remove | effective flagged_vpas |
+| POST /admin/trusted/catalog | merchant_id, item_id, operation; price_paise required for add and omitted for remove | effective catalog |
+| GET /admin/system-status | none | gateway, sandbox, blackbox, ml_dsa, models, model_providers, telegram, razorpay, mcp, uptime_seconds, requests, errors, recent_errors, checked_at |
+| GET /admin/export | none | exported_at, cases, labels, admin_audit, admin_audit_verify |
+| POST /admin/reset | common reason/actor only | reset collections, audit_index and preserved collections |
+
+Report keys are server-resolved references. Decisions use decision/record-hash and include audit_index, record_hash, request_id and transaction_id where an executed sandbox transaction exists. Check Before Pay responses add report_key. Shield alert entries include report_key while the Shield scan response retains its original shape. Alerts derived from decisions carry the same decision key, preventing duplicate cases through different entry points. Historical QR rows remain addressable by ID and timestamp. A flagged observation or pending alert can open a case. All four case states can transition to one another through an audited write. Pending decisions cannot be labelled.
+
+Predicted positives are blocked decisions, amber/red checks and flagged Shield observations. Predicted negatives are authorized decisions, green checks and unflagged Shield observations. False-positive and false-negative labels must agree with the recorded prediction. Relabelling replaces the current label and appends history. Precision is TP/(TP+FP), recall is TP/(TP+FN). Each metric returns value and its denominator as label_count. Empty denominators return null. Counts describe the labelled observation set and imply no training or population-level accuracy.
+
+Threshold defaults remain red=65, amber=30, Shield=0.5, family approval=250000 paise and speed limit=null. Bounds remain in admin/thresholds.py. Suggestions are bounded tightening options. Applying or rolling back requires an explicit audited POST. Defaults affect newly created demo mandates, while explicit speed-limit values remain authoritative. Existing signed mandates are immutable. Shield scan and X-Ray use the configured cutoff. Check Before Pay and MCP advisory checks use the configured boundaries and trusted snapshot. Gateway CHECK_NAMES cannot be configured.
+
+VPAs must use ASCII letters, digits, dots, underscores or hyphens before @ and ASCII letters, digits, dots or hyphens after @. Catalogue IDs accept ASCII letters, digits, underscores and hyphens. Prices must be integer paise in 1..10^12. Existing merchants are read-only. A complete snapshot is validated inside the SQLite mutation transaction and published after commit under the same process lock. Failed reload returns 503 and rolls back the modification and audit entry. Removing a catalogue entry makes its price unverifiable, causing the existing price check to fail. Pending family approvals rerun gateway policy against current trusted data and mandate state before execution.
+
+Health probes for Ollama and ML-DSA are cached for 60 seconds. Ollama tags retrieval has a 1.5-second timeout and bounded response size. Configured model names and pulled-model availability are reported separately from injected runtime provider types. ML-DSA signs and verifies an isolated message and checks rejection of a changed message. Gateway status reflects the responding application. Sandbox status reads the in-process simulated ledger without executing a payment. Telegram returns last successful poll time when available. Razorpay reports test configuration only and remote_checked=false. MCP reports lifespan state. Request counters are per process, including 4xx/5xx errors. Recent errors retain route templates and status codes, excluding bodies, queries, credentials and exception text.
+
+Export requires admin authorization and redacts configured secrets from free text. The audit verification result describes stored records before export redaction. Reset clears cases/reports/notes, labels, evidence and QR history. It retains administrative audit, thresholds, trusted overlays, gateway Black Box, mandates, payment state and security configuration. The reset itself is audited with before/after counts.
+
 ### Watch (`#watch`, sub-tabs `#watch/large`, `#watch/map`)
 All read-only, derived from the Black Box plus demo-side tags. Tags (`simulated`, `city`, `source`) live in the demo harness, keyed by request id; they are never sent to the gateway.
+
+### Scam Lab additions
+
+`POST /demo/simulate` requires the demo PIN and accepts count (integer 1–20), scenario (mixed, clean, attack), and agent (existing agent modes). It forces guard on, labels results simulated, and calls the existing sandbox gateway path. One batch runs at a time, with at least 30 seconds between batch starts. HTTP 429 indicates a busy/cooling-down simulator. Partial failures return completed results and a sanitized error entry so callers can inspect Watch before retrying.
+
+`GET /demo/patterns` returns decisions, failed_checks, repeat_payees, blocked_trend, techniques and note. Values derive from the current Black Box and recorded Scam Lab/X-Ray observations. Sub-tabs are #scamlab/simulate and #scamlab/patterns.
+
+### QR history additions
+
+`POST /demo/check` adds parsed and scam_types for QR checks. Malformed URI syntax returns a red QR_NOT_UPI finding with parsed null. The composed app records bounded parsed fields, payee, score, level and scam types in the existing SQLite history. A positive finite INR amount with whole paise precision is normalized to integer paise, otherwise amount_paise is null. Standalone demo-router callers without an admin store retain evaluation behavior.
+
+`GET /demo/qr/history?limit=50` requires X-Demo-Pin. Limit accepts 1–500. The response contains entries, count and scam_types counts. Entries contain id, at, payee, amount_paise, level, score, scam_types and fields. The store retains the latest 500 checks. The new #check/history tab displays history and common scam types. All parsed strings render as inert text.
 
 | Endpoint | Auth | Contract |
 |---|---|---|

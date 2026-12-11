@@ -97,6 +97,11 @@ class TrustedRegistry:
             catalog_price_paise=catalog_price_paise,
         )
 
+    def snapshot(self) -> dict:
+        return {"merchants": [record.model_dump() for record in self._merchants.values()],
+                "flagged_vpas": sorted(self._flagged_vpas),
+                "catalog": {key: dict(items) for key, items in self._catalog.items()}}
+
 
 def _parse_catalog(raw_catalog: object) -> dict[str, dict[str, int]]:
     if not isinstance(raw_catalog, dict):
@@ -179,6 +184,7 @@ def validate_payee(
     merchant_id: str,
     payee_vpa: str,
     item_id: str | None = None,
+    *, registry: TrustedRegistry | None = None,
 ) -> MerchantFacts:
     """Validate merchant_id, payee_vpa, and optional item_id against trusted data."""
-    return _get_registry().validate_payee(merchant_id, payee_vpa, item_id=item_id)
+    return (registry or _get_registry()).validate_payee(merchant_id, payee_vpa, item_id=item_id)

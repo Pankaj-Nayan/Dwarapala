@@ -131,10 +131,10 @@ def _load_sample_numbers() -> set[str]:
     return {str(n).strip() for n in data.get("numbers", [])}
 
 
-def _check_upi(value: str) -> list[dict[str, str]]:
+def _check_upi(value: str, trusted_data: dict | None = None) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
-    merchants = _load_merchants()
-    flagged = _load_flagged_vpas()
+    merchants = trusted_data["merchants"] if trusted_data is not None else _load_merchants()
+    flagged = set(trusted_data["flagged_vpas"]) if trusted_data is not None else _load_flagged_vpas()
 
     has_non_ascii_or_space = (
         any(ord(ch) > 127 or ch.isspace() for ch in value)
@@ -236,9 +236,12 @@ def _check_upi(value: str) -> list[dict[str, str]]:
     return findings
 
 
-def _check_qr(value: str) -> list[dict[str, str]]:
+def _check_qr(value: str, trusted_data: dict | None = None) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
-    parsed = urllib.parse.urlparse(value.strip())
+    try:
+        parsed = urllib.parse.urlparse(value.strip())
+    except ValueError:
+        return [_finding("QR_NOT_UPI", "danger", "Malformed UPI payment QR.", "Malformed UPI payment QR.")]
     qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
 
     pa = (qs.get("pa") or [""])[0].strip()
@@ -270,7 +273,7 @@ def _check_qr(value: str) -> list[dict[str, str]]:
 
     if pn:
         pn_lower = pn.lower()
-        for m in _load_merchants():
+        for m in (trusted_data["merchants"] if trusted_data is not None else _load_merchants()):
             if not m.get("verified"):
                 continue
             m_name = str(m["name"])
@@ -287,14 +290,17 @@ def _check_qr(value: str) -> list[dict[str, str]]:
                 )
                 break
 
-    findings.extend(_check_upi(pa))
+    findings.extend(_check_upi(pa, trusted_data))
     return findings
 
 
 def _check_link(value: str) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
     raw = value.strip()
-    parsed = urllib.parse.urlparse(raw if "://" in raw else f"http://{raw}")
+    try:
+        parsed = urllib.parse.urlparse(raw if "://" in raw else f"http://{raw}")
+    except ValueError:
+        return [_finding("LINK_BAD_FORMAT", "danger", "Malformed payment link.", "Malformed payment link.")]
     scheme = parsed.scheme.lower()
     netloc = parsed.netloc
     host_only = (parsed.hostname or "").lower()
@@ -459,7 +465,10 @@ _QR_FIELD_NAMES = {
 
 def parse_upi_qr(value: str) -> dict[str, object] | None:
     """Split a upi://pay?... payload into labelled fields (first value of each, max 20)."""
-    parsed = urllib.parse.urlparse(value.strip())
+    try:
+        parsed = urllib.parse.urlparse(value.strip())
+    except ValueError:
+        return None
     if parsed.scheme.lower() != "upi":
         return None
     qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
@@ -483,6 +492,7 @@ def evaluate_check(
     *,
     red_min: int = DEFAULT_RED_MIN,
     amber_min: int = DEFAULT_AMBER_MIN,
+    trusted_data: dict | None = None,
 ) -> dict[str, object]:
     """Run offline risk checks on a UPI ID, QR payload, link, or phone number.
 
@@ -492,9 +502,9 @@ def evaluate_check(
     if not 0 < amber_min < red_min <= 100:
         raise ValueError("Invalid level boundaries")
     if kind == "upi_id":
-        findings = _check_upi(value)
+        findings = _check_upi(value, trusted_data)
     elif kind == "qr":
-        findings = _check_qr(value)
+        findings = _check_qr(value, trusted_data)
     elif kind == "link":
         findings = _check_link(value)
     elif kind == "phone":

@@ -98,3 +98,14 @@ class MandatePassport:
         if sha256_hex(data) == record.sha256:
             return VerifyResult(valid=True, ran_ml_dsa=False, verify_ms=0.0)
         return self.verify_bytes(data, record.signature)
+
+    def self_test(self) -> dict:
+        started = time.perf_counter()
+        try:
+            message = b"Dwarapala health self-test"
+            signature = ML_DSA_65.sign(self.__secret_key, message)
+            valid = self.verify_bytes(message, signature).valid
+            rejects_tamper = not self.verify_bytes(message + b"!", signature).valid
+            return {"ok": valid and rejects_tamper, "elapsed_ms": round((time.perf_counter() - started) * 1000, 2)}
+        except Exception:
+            return {"ok": False, "elapsed_ms": round((time.perf_counter() - started) * 1000, 2)}
