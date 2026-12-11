@@ -40,6 +40,7 @@ python -m pytest -q                      # RUN_OLLAMA_TESTS=1 adds live Ollama t
 
 $env:DWARAPALA_AUTH_SECRET = "<64 hex>"  # python -c "import secrets;print(secrets.token_hex(32))"
 $env:DWARAPALA_USER_TOKEN  = "<different 64 hex>"
+$env:DWARAPALA_ADMIN_TOKEN = "<third 64 hex>"   # v1.1 admin mode
 $env:DWARAPALA_DEMO_PIN    = "4826"      # 4-8 digits
 uvicorn demo_server:create_demo_app --factory --port 8001
 # Web app: http://127.0.0.1:8001/app/   Agent CLI: python -m agent.run_demo --agent scripted|naive-llm|isolated-llm

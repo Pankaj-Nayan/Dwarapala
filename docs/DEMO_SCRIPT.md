@@ -13,6 +13,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\.venv\Scripts\Activate.ps1
 $env:DWARAPALA_AUTH_SECRET = "<secret 1>"      # python -c "import secrets;print(secrets.token_hex(32))"
 $env:DWARAPALA_USER_TOKEN  = "<secret 2>"      # a different one
+$env:DWARAPALA_ADMIN_TOKEN = "<secret 3>"      # admin mode; different again
 $env:DWARAPALA_DEMO_PIN    = "4826"
 uvicorn demo_server:create_demo_app --factory --port 8001
 ```

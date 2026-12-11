@@ -194,13 +194,207 @@
     }
 
     if (!response.ok) {
-      var detail = (data && data.detail) ? String(data.detail) : ("HTTP " + response.status);
-      var httpErr = new Error(detail);
+      var httpErr = new Error(detailText(data, response.status));
       httpErr.status = response.status;
       throw httpErr;
     }
     return data;
   }
+
+  function detailText(data, httpStatus) {
+    var d = data && data.detail;
+    if (Array.isArray(d)) {
+      return d
+        .map(function (x) {
+          var where = Array.isArray(x.loc) ? x.loc[x.loc.length - 1] : "";
+          return (where ? where + ": " : "") + (x.msg || "invalid");
+        })
+        .join("; ");
+    }
+    return d ? String(d) : "HTTP " + httpStatus;
+  }
+
+  // ---------- Admin mode (v1.1) ----------
+  var ADMIN_STORAGE_KEY = "dwarapala_admin_token";
+
+  function getAdminToken() {
+    try {
+      return sessionStorage.getItem(ADMIN_STORAGE_KEY) || "";
+    } catch (_e) {
+      return "";
+    }
+  }
+
+  function setAdminToken(value) {
+    try {
+      if (value) {
+        sessionStorage.setItem(ADMIN_STORAGE_KEY, value);
+      } else {
+        sessionStorage.removeItem(ADMIN_STORAGE_KEY);
+      }
+    } catch (_e) {
+      // ignore
+    }
+  }
+
+  function isAdmin() {
+    return Boolean(getAdminToken());
+  }
+
+  async function adminCall(method, path, body) {
+    var token = getAdminToken();
+    if (!token) {
+      var needErr = new Error(labelText("Unlock Admin mode in Settings first.", "ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅಡ್ಮಿನ್ ಮೋಡ್ ತೆರೆಯಿರಿ."));
+      needErr.status = 401;
+      throw needErr;
+    }
+    var headers = { "X-Dwarapala-Admin-Token": token };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (isMock) {
+      var mres = await window.DWARAPALA_MOCK.request(method, path, body, headers);
+      if (mres.status >= 400) {
+        var me = new Error(detailText(mres.data, mres.status));
+        me.status = mres.status;
+        throw me;
+      }
+      return mres.data;
+    }
+    var response;
+    try {
+      response = await fetch(buildUrl(path), {
+        method: method,
+        headers: headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined
+      });
+    } catch (_err) {
+      throw new Error("Cannot reach gateway. Check that the server is running.");
+    }
+    var data = null;
+    try {
+      data = await response.json();
+    } catch (_jsonErr) {
+      data = null;
+    }
+    if (response.status === 401) {
+      setAdminToken("");
+      var authErr = new Error(labelText("Admin token rejected. Admin mode is locked again.", "ಅಡ್ಮಿನ್ ಟೋಕನ್ ತಿರಸ್ಕರಿಸಲಾಗಿದೆ."));
+      authErr.status = 401;
+      throw authErr;
+    }
+    if (!response.ok) {
+      var err = new Error(detailText(data, response.status));
+      err.status = response.status;
+      throw err;
+    }
+    return data;
+  }
+
+  // ---------- Sub-tabs inside a module (v1.1) ----------
+  // A module keeps its existing content as the default first tab. Extra tabs come
+  // from window.DWARAPALA_SECTIONS[moduleId] (web/sections.js). Deep link: #module/subtab.
+  var SUBTABS = {};
+
+  function sectionDefs(moduleId) {
+    var all = window.DWARAPALA_SECTIONS || {};
+    return Array.isArray(all[moduleId]) ? all[moduleId] : [];
+  }
+
+  function mountSubtabs(moduleId, host, defaultPanel, defaultLabel) {
+    var extra = sectionDefs(moduleId);
+    if (!extra.length) {
+      return null;
+    }
+    var tabs = [{ id: "", en: defaultLabel[0], kn: defaultLabel[1] }].concat(extra);
+    var strip = el("div", "subtab-strip");
+    strip.setAttribute("role", "tablist");
+    var reg = { tabs: tabs, panels: {}, buttons: {}, strip: strip, current: null };
+    reg.panels[""] = defaultPanel;
+    host.insertBefore(strip, defaultPanel);
+    tabs.forEach(function (t) {
+      var btn = el("button", "subtab-btn", labelText(t.en, t.kn || t.en));
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.addEventListener("click", function () {
+        selectSubtab(moduleId, t.id, true);
+      });
+      strip.appendChild(btn);
+      reg.buttons[t.id] = btn;
+      if (t.id) {
+        var p = el("div", "subtab-panel hidden");
+        p.setAttribute("role", "tabpanel");
+        host.appendChild(p);
+        reg.panels[t.id] = p;
+      }
+    });
+    SUBTABS[moduleId] = reg;
+    return reg;
+  }
+
+  function selectSubtab(moduleId, subId, fromClick) {
+    var reg = SUBTABS[moduleId];
+    if (!reg) {
+      return;
+    }
+    var valid = reg.tabs.some(function (t) {
+      return t.id === subId;
+    });
+    if (!valid) {
+      subId = "";
+    }
+    reg.tabs.forEach(function (t) {
+      var on = t.id === subId;
+      reg.panels[t.id].classList.toggle("hidden", !on);
+      reg.buttons[t.id].classList.toggle("active", on);
+      reg.buttons[t.id].setAttribute("aria-selected", on ? "true" : "false");
+    });
+    reg.current = subId;
+    var tab = reg.tabs.filter(function (t) {
+      return t.id === subId;
+    })[0];
+    if (tab && tab.render) {
+      var panel = reg.panels[subId];
+      clearNode(panel);
+      try {
+        tab.render(panel, appContext());
+      } catch (e) {
+        panel.appendChild(el("div", "result-card", "Could not show this section: " + e.message));
+      }
+    }
+    var wanted = "#" + moduleId + (subId ? "/" + subId : "");
+    if ((fromClick || !valid) && window.location.hash !== wanted) {
+      history.replaceState(null, "", wanted);
+    }
+  }
+
+  function appContext() {
+    return {
+      el: el,
+      clearNode: clearNode,
+      apiCall: apiCall,
+      adminCall: adminCall,
+      isAdmin: isAdmin,
+      getAdminToken: getAdminToken,
+      setAdminToken: setAdminToken,
+      labelText: labelText,
+      formatInr: formatInr,
+      formatDateTime: formatDateTime,
+      checkReasonText: checkReasonText,
+      isMock: isMock,
+      lang: state.lang,
+      go: function (hash) {
+        window.location.hash = hash;
+      },
+      refresh: function (moduleId) {
+        var reg = SUBTABS[moduleId];
+        if (reg) {
+          selectSubtab(moduleId, reg.current || "", false);
+        }
+      }
+    };
+  }
+  window.DWARAPALA_APP = { context: appContext };
 
   function stopApprovalTimers() {
     if (state.approvalPollTimer) {
@@ -2211,22 +2405,65 @@
       settings: renderSettingsModule
     };
     var fn = renderers[mod.renderKey || mod.id];
+    var target = container;
+    var labels = DEFAULT_TAB_LABELS[mod.id];
+    if (labels && sectionDefs(mod.id).length) {
+      target = el("div", "subtab-panel");
+      container.appendChild(target);
+      mountSubtabs(mod.id, container, target, labels);
+    }
     if (fn) {
-      fn(container, mod);
+      fn(target, mod);
+    }
+    if (SUBTABS[mod.id] && SUBTABS[mod.id].panels[""] === target) {
+      selectSubtab(mod.id, state.pendingSubtab || "", false);
     }
   }
 
+  // Label of the existing view when a module gains sub-tabs.
+  var DEFAULT_TAB_LABELS = {
+    watch: ["Live", "ನೇರ"],
+    scamlab: ["Lab", "ಪ್ರಯೋಗ"],
+    blackbox: ["Chain", "ಸರಪಳಿ"],
+    check: ["Check", "ಪರಿಶೀಲನೆ"],
+    limits: ["Limits", "ಮಿತಿಗಳು"],
+    settings: ["General", "ಸಾಮಾನ್ಯ"]
+  };
+
+  // Static screens: keep the first N children (banner/head) above the tab strip.
+  function mountStaticSubtabs() {
+    var specs = { watch: ["screen-watch", 2], scamlab: ["screen-scamlab", 2], blackbox: ["screen-blackbox", 1] };
+    Object.keys(specs).forEach(function (id) {
+      if (!sectionDefs(id).length) {
+        return;
+      }
+      var host = document.getElementById(specs[id][0]);
+      var keep = specs[id][1];
+      var panel = el("div", "subtab-panel");
+      Array.prototype.slice.call(host.children, keep).forEach(function (child) {
+        panel.appendChild(child);
+      });
+      host.appendChild(panel);
+      mountSubtabs(id, host, panel, DEFAULT_TAB_LABELS[id]);
+    });
+  }
+
   function switchScreen(name, skipHash) {
-    var target = name === "feed" ? "watch" : name;
+    var parts = String(name || "").split("/");
+    var target = parts[0] === "feed" ? "watch" : parts[0];
+    var subId = parts.length > 1 ? parts.slice(1).join("/") : "";
     var mod = getModuleById(target);
     if (!mod) {
       target = "ask";
       mod = getModuleById("ask");
+      subId = "";
     }
 
     state.activeScreen = target;
-    if (!skipHash && window.location.hash !== "#" + target) {
-      window.location.hash = "#" + target;
+    state.pendingSubtab = subId;
+    var wantedHash = "#" + target + (subId ? "/" + subId : "");
+    if (!skipHash && window.location.hash !== wantedHash) {
+      window.location.hash = wantedHash;
     }
 
     document.querySelectorAll(".screen").forEach(function (sec) {
@@ -2235,6 +2472,9 @@
 
     if (mod && mod.screenId && capabilities[mod.id] !== false) {
       document.getElementById(mod.screenId).classList.remove("hidden");
+      if (SUBTABS[mod.id]) {
+        selectSubtab(mod.id, subId, false);
+      }
     } else if (mod) {
       document.getElementById("screen-dynamic").classList.remove("hidden");
       renderDynamicModule(mod);
@@ -2472,6 +2712,7 @@
     });
 
     await detectCapabilities();
+    mountStaticSubtabs();
 
     try {
       var pages = await apiCall("GET", "/demo/pages", undefined, false);

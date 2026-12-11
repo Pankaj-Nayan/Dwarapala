@@ -81,8 +81,9 @@ pip install -r requirements.txt
 ```
 
 ### Secrets (environment variables only, never commit them)
-Generate two different secrets:
+Generate three different secrets:
 ```powershell
+python -c "import secrets;print(secrets.token_hex(32))"
 python -c "import secrets;print(secrets.token_hex(32))"
 python -c "import secrets;print(secrets.token_hex(32))"
 ```
@@ -91,6 +92,7 @@ python -c "import secrets;print(secrets.token_hex(32))"
 |---|---|---|
 | `DWARAPALA_AUTH_SECRET` | yes | HMAC key for gateway-to-sandbox tokens (32+ chars) |
 | `DWARAPALA_USER_TOKEN` | yes | the user's token for creating/revoking mandates (32+ chars, different from the auth secret) |
+| `DWARAPALA_ADMIN_TOKEN` | yes | admin mode in the app (thresholds, trusted lists, cases, labels); 32+ chars, different from both secrets above. It can never authorize a payment |
 | `DWARAPALA_DEMO_PIN` | yes | 4-8 digit PIN for the phone app's state-changing buttons |
 | `DWARAPALA_AGENT_MODEL` | no | Ollama model for agents/planner/translation (default `granite4.2:3b`) |
 | `DWARAPALA_GUARDIAN_MODEL` | no | Guardian model for the Shield (default `granite3-guardian:2b`) |
@@ -102,6 +104,7 @@ python -c "import secrets;print(secrets.token_hex(32))"
 ```powershell
 $env:DWARAPALA_AUTH_SECRET = "<first secret>"
 $env:DWARAPALA_USER_TOKEN  = "<second secret>"
+$env:DWARAPALA_ADMIN_TOKEN = "<third secret>"
 $env:DWARAPALA_DEMO_PIN    = "4826"
 uvicorn demo_server:create_demo_app --factory --port 8001
 ```

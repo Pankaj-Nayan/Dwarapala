@@ -20,8 +20,13 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+import hmac
+
+from admin import AdminStore, validate_admin_token_env
+from admin.router import create_admin_routers
 from agent.llm import LLMProvider
 from demo_harness import create_demo_router
+from demo_harness.router import _validate_pin_env
 from demo_harness.shield import GuardianProvider
 from gateway.app import create_app
 from integrations.agent_door import AgentDoor
@@ -59,11 +64,25 @@ class SandboxRail:
         return execute_payment(request, decision)
 
 
+def _make_pin_guard() -> Any:
+    from fastapi import HTTPException, status
+
+    expected = _validate_pin_env().encode("utf-8")
+
+    def require_pin(value: str | None) -> None:
+        if value is None or not hmac.compare_digest(value.encode("utf-8"), expected):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing demo PIN")
+
+    return require_pin
+
+
 def create_demo_app(
     llm_provider: LLMProvider | None = None,
     guardian_provider: GuardianProvider | None = None,
+    admin_store: AdminStore | None = None,
 ) -> FastAPI:
     """Create the gateway FastAPI app wired to sandbox, /demo API, and /app UI."""
+    admin_token = validate_admin_token_env()  # fail at startup, like the other secrets
     telegram_notifier = TelegramNotifier()
     app_ref: dict[str, FastAPI] = {}
 
@@ -131,6 +150,13 @@ def create_demo_app(
         ),
         prefix="/demo",
     )
+    admin_store = admin_store if admin_store is not None else AdminStore()
+    app.state.admin_store = admin_store
+    admin_router, admin_views = create_admin_routers(
+        admin_store, admin_token=admin_token, require_pin=_make_pin_guard()
+    )
+    app.include_router(admin_router, prefix="/admin")
+    app.include_router(admin_views, prefix="/demo")
     app.mount("/mcp", mcp_app, name="mcp")  # Agent Door: MCP Streamable HTTP
     app.add_middleware(_McpExactPath)
     if _WEB_DIR.is_dir():
