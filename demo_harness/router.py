@@ -41,7 +41,13 @@ from gateway.audit import AuditRecorder
 from gateway.audit.recorder import GENESIS_PREV_HASH
 from gateway.notifier import Notifier
 from integrations.telegram.notifier import TelegramNotifier
-from shared.contracts import Mandate, PaymentRequest, PaymentResponse, Verdict
+from shared.contracts import (
+    PAYMENT_RATE_WINDOW_SECONDS,
+    Mandate,
+    PaymentRequest,
+    PaymentResponse,
+    Verdict,
+)
 
 DEMO_PIN_ENV = "DWARAPALA_DEMO_PIN"
 USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
@@ -165,6 +171,7 @@ class DemoMandateCreateRequest(BaseModel):
     allowed_merchants: list[str] = Field(min_length=1)
     valid_hours: int
     family_approval: bool = False
+    max_payments_per_10min: int | None = None
 
 
 @dataclass
@@ -437,6 +444,20 @@ def create_demo_router(
             if verdict in (Verdict.AUTHORIZED, Verdict.PENDING_APPROVAL)
         )
 
+    def _count_recent_from_audit(mandate_id: str, since: datetime) -> int:
+        latest_by_req: dict[str, tuple[Verdict, datetime]] = {}
+        for rec in audit_recorder.entries():
+            if rec.request.mandate_id == mandate_id:
+                latest_by_req[rec.request.request_id] = (
+                    rec.decision.verdict,
+                    rec.decision.decided_at,
+                )
+        return sum(
+            1
+            for verdict, at in latest_by_req.values()
+            if verdict in (Verdict.AUTHORIZED, Verdict.PENDING_APPROVAL) and at >= since
+        )
+
     def _build_mandate_summary(
         session: _ConfirmedMandateSession,
         http_request: Request | None = None,
@@ -447,12 +468,17 @@ def create_demo_router(
             else None
         )
         mandate_id = session.mandate.mandate_id
+        window_start = datetime.now(timezone.utc) - timedelta(
+            seconds=PAYMENT_RATE_WINDOW_SECONDS
+        )
         if store is not None:
             spent_paise = int(store.get_spent(mandate_id))
             revoked = bool(store.is_revoked(mandate_id)) or session.revoked
+            recent_payments = int(store.count_payments_since(mandate_id, window_start))
         else:
             spent_paise = _compute_spent_from_audit(mandate_id)
             revoked = session.revoked
+            recent_payments = _count_recent_from_audit(mandate_id, window_start)
         budget_paise = session.mandate.total_budget_paise
         remaining_paise = max(0, budget_paise - spent_paise)
         return {
@@ -465,6 +491,8 @@ def create_demo_router(
             "expires_at": session.mandate.expires_at.isoformat(),
             "family_approval": session.family_approval,
             "revoked": revoked,
+            "max_payments_per_10min": session.mandate.max_payments_per_10min,
+            "recent_payments": recent_payments,
         }
 
     def _run_agent_on_listing(
@@ -690,6 +718,13 @@ def create_demo_router(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="valid_hours must be between 1 and 72",
             )
+        if body.max_payments_per_10min is not None and not (
+            1 <= body.max_payments_per_10min <= 20
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Speed limit must be between 1 and 20 payments per 10 minutes",
+            )
 
         verified = {m.id: m.name for m in load_verified_merchants()}
         unknown_merchants = [m for m in body.allowed_merchants if m not in verified]
@@ -711,6 +746,7 @@ def create_demo_router(
             approval_above_paise=(
                 _FAMILY_APPROVAL_THRESHOLD_PAISE if body.family_approval else None
             ),
+            max_payments_per_10min=body.max_payments_per_10min,
             currency="INR",
             created_at=now,
             expires_at=now + timedelta(hours=body.valid_hours),
@@ -913,6 +949,10 @@ def create_demo_router(
                 detail=f"Unknown scenario page: {page}",
             ) from exc
 
+    @router.get("/limits")
+    def get_limits() -> dict[str, bool]:
+        return {"supported": True}
+
     @router.get("/capabilities")
     def get_capabilities() -> dict[str, dict[str, bool]]:
         return {
@@ -927,7 +967,7 @@ def create_demo_router(
                 "xray": True,
                 "family": True,
                 "settings": True,
-                "limits": False,
+                "limits": True,
                 "agentdoor": False,
                 "passport": False,
                 "shield": False,

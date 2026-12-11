@@ -16,6 +16,7 @@
 | AD-08 | **The payment layer is mocked/sandboxed.** No real UPI execution is claimed or performed. | Safety and honesty of the demonstration. |
 | AD-09 | **The demonstration scenario** (₹3,000 headphone mandate vs. malicious ₹8,000 UPI request) is the main architectural reference. | Keeps the design concrete and testable. |
 | AD-10 | **Two checkpoints only:** Day 1, 5:00 PM and Day 2, 7:00 AM. | Project schedule. |
+| AD-11 | **Payment-rate limit counts executed payments, and a payment waiting for family approval holds its slot.** Denied/expired/failed approvals release it. Blocked payments never count. | Mirrors how budget is reserved for pending approvals, so N pending approvals cannot all execute past a limit of N-1. |
 
 ### Architectural decisions proposed in Phase 0 (awaiting approval)
 
@@ -79,3 +80,4 @@ The gateway must build, run and pass its tests **without** any of the following:
 | Date | Change |
 |---|---|
 | Phase 0 | Initial decision log created |
+| F3 | AD-11 payment-rate semantics |

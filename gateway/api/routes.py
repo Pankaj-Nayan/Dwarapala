@@ -19,6 +19,7 @@ from gateway.notifier import Notifier
 from gateway.rail import PaymentRail
 from shared.contracts import (
     CHECK_NAMES,
+    PAYMENT_RATE_WINDOW_SECONDS,
     CheckResult,
     Decision,
     Mandate,
@@ -127,6 +128,7 @@ class ApprovalManager:
         self, pending: _PendingApproval, now: datetime
     ) -> PaymentResponse:
         self._store.release_spend(pending.request.mandate_id, pending.reserved_paise)
+        self._store.release_payment(pending.request.mandate_id, pending.request.request_id)
         expired_decision = Decision(
             request_id=pending.request.request_id,
             mandate_id=pending.request.mandate_id,
@@ -194,6 +196,7 @@ class ApprovalManager:
                 self._store.release_spend(
                     current_pending.request.mandate_id, current_pending.reserved_paise
                 )
+                self._store.release_payment(current_pending.request.mandate_id, current_pending.request.request_id)
                 denied_decision = Decision(
                     request_id=current_pending.request.request_id,
                     mandate_id=current_pending.request.mandate_id,
@@ -238,6 +241,7 @@ class ApprovalManager:
                 self._store.release_spend(
                     current_pending.request.mandate_id, current_pending.reserved_paise
                 )
+                self._store.release_payment(current_pending.request.mandate_id, current_pending.request.request_id)
                 blocked = _fail_closed_decision(
                     current_pending.request,
                     now,
@@ -260,6 +264,7 @@ class ApprovalManager:
                         current_pending.request.mandate_id,
                         current_pending.reserved_paise,
                     )
+                    self._store.release_payment(current_pending.request.mandate_id, current_pending.request.request_id)
                     with self._lock:
                         self._pending.pop(request_id, None)
                         self._responses[request_id] = PaymentResponse(
@@ -423,6 +428,14 @@ def build_router(
             revoked = (
                 store.is_revoked(request.mandate_id) if mandate is not None else False
             )
+            recent_payments = (
+                store.count_payments_since(
+                    request.mandate_id,
+                    now - timedelta(seconds=PAYMENT_RATE_WINDOW_SECONDS),
+                )
+                if mandate is not None
+                else 0
+            )
 
             try:
                 facts = merchant_validation.validate_payee(
@@ -436,6 +449,7 @@ def build_router(
                     is_duplicate,
                     now,
                     revoked=revoked,
+                    recent_payments=recent_payments,
                 )
                 if len(decision.checks) != len(CHECK_NAMES) or tuple(
                     c.check for c in decision.checks
@@ -486,6 +500,8 @@ def build_router(
 
                     expires_at = now + APPROVAL_TTL
                     store.add_spend(request.mandate_id, request.amount_paise)
+                    # A payment awaiting family approval holds its rate slot, like its budget.
+                    store.record_payment(request.mandate_id, request.request_id, now)
                     resp = approval_mgr.register_pending(
                         request=request,
                         decision=pending_decision,
@@ -525,6 +541,7 @@ def build_router(
                             content={"detail": f"Payment rail error: {exc}"},
                         )
                     store.add_spend(request.mandate_id, request.amount_paise)
+                    store.record_payment(request.mandate_id, request.request_id, now)
 
                 resp = PaymentResponse(
                     decision=signed_decision, transaction=transaction

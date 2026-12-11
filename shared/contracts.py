@@ -27,6 +27,7 @@ class Mandate(_Frozen):
     max_amount_paise: int = Field(gt=0)      # limit for any single payment
     total_budget_paise: int = Field(gt=0)    # limit across all payments under this mandate
     approval_above_paise: int | None = None  # payments above this need a family member's approval
+    max_payments_per_10min: int | None = Field(default=None, ge=1)  # circuit breaker; None = no rate limit
     currency: Literal["INR"] = "INR"
     created_at: datetime
     expires_at: datetime
@@ -53,7 +54,8 @@ class Verdict(str, Enum):
     PENDING_APPROVAL = "PENDING_APPROVAL"
 
 
-# The 10 gateway checks, in evaluation order. Every check runs on every request.
+# The gateway checks, in evaluation order. Every check runs on every request.
+# Append new checks at the end; never reorder. Use len(CHECK_NAMES), never a literal count.
 CHECK_NAMES: tuple[str, ...] = (
     "mandate_found",
     "mandate_active",
@@ -66,7 +68,10 @@ CHECK_NAMES: tuple[str, ...] = (
     "within_total_budget",
     "category_allowed",
     "amount_matches_merchant_price",
+    "within_payment_rate",
 )
+
+PAYMENT_RATE_WINDOW_SECONDS = 600  # within_payment_rate counts payments in the last 10 minutes
 
 
 class CheckResult(_Frozen):

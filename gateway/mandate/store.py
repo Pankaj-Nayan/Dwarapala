@@ -29,6 +29,9 @@ class MandateStore:
         self._revoked_mandates: set[str] = set()
         self._mandate_locks: dict[str, Lock] = {}
         self._seen_request_ids: set[str] = set()
+        # mandate_id -> {request_id: time} of executed (or approval-reserved) payments,
+        # used by the within_payment_rate circuit breaker.
+        self._payment_times: dict[str, dict[str, datetime]] = {}
 
     def lock_for(self, mandate_id: str) -> Lock:
         """Return the per-mandate lock, creating it safely under the store lock."""
@@ -101,6 +104,24 @@ class MandateStore:
             new_total = max(0, self._spent_paise[mandate_id] - amount_paise)
             self._spent_paise[mandate_id] = new_total
             return new_total
+
+    def record_payment(self, mandate_id: str, request_id: str, at: datetime) -> None:
+        """Record a payment that executed (or holds a family-approval reservation)."""
+        with self._lock:
+            if mandate_id not in self._mandates:
+                raise KeyError(f"Unknown mandate '{mandate_id}'")
+            self._payment_times.setdefault(mandate_id, {})[request_id] = at
+
+    def release_payment(self, mandate_id: str, request_id: str) -> None:
+        """Drop a reserved payment slot when an approval is denied, expires or fails."""
+        with self._lock:
+            self._payment_times.get(mandate_id, {}).pop(request_id, None)
+
+    def count_payments_since(self, mandate_id: str, since: datetime) -> int:
+        """Number of recorded payments for the mandate at or after `since`."""
+        with self._lock:
+            times = self._payment_times.get(mandate_id, {})
+            return sum(1 for t in times.values() if t >= since)
 
     def consume_request_id(self, request_id: str) -> bool:
         """Mark request_id as seen and return True if it was already seen."""

@@ -231,7 +231,8 @@
       "amount_within_limit",
       "within_total_budget",
       "category_allowed",
-      "amount_matches_merchant_price"
+      "amount_matches_merchant_price",
+      "within_payment_rate"
     ];
     var failedMap = {};
     failedList.forEach(function (item) {
@@ -815,7 +816,9 @@
                 shops: shops,
                 expires_at: new Date(Date.now() + (Number(body.valid_hours) || 24) * 3600 * 1000).toISOString(),
                 family_approval: Boolean(body.family_approval),
-                revoked: false
+                revoked: false,
+                max_payments_per_10min: body.max_payments_per_10min ? Number(body.max_payments_per_10min) : null,
+                recent_payments: 0
               }
             };
             mockMandates[mId] = mRecord;
@@ -871,6 +874,13 @@
                 if (runRes.asked.amount_paise > activeM.summary.remaining_paise) {
                   extraFails.push({ check: "within_total_budget", reason: "Exceeds remaining mandate budget." });
                 }
+                var rateCap = activeM.summary.max_payments_per_10min;
+                if (rateCap && activeM.summary.recent_payments >= rateCap) {
+                  extraFails.push({
+                    check: "within_payment_rate",
+                    reason: "Too many payments: " + activeM.summary.recent_payments + " in the last 10 minutes (your limit is " + rateCap + ")"
+                  });
+                }
                 if (extraFails.length) {
                   runRes.verdict = "BLOCKED";
                   runRes.transaction_id = null;
@@ -878,6 +888,7 @@
                 } else if (runRes.verdict === "AUTHORIZED") {
                   activeM.summary.spent_paise += runRes.asked.amount_paise;
                   activeM.summary.remaining_paise = Math.max(0, activeM.summary.budget_paise - activeM.summary.spent_paise);
+                  activeM.summary.recent_payments = (activeM.summary.recent_payments || 0) + 1;
                 }
               }
               recordScoreboard(isAttackPage(body.page), body.guard, runRes.verdict, Boolean(runRes.skipped_reason));
