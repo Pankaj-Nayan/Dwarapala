@@ -116,3 +116,4 @@ These are **not** core deliverables. Each must plug in from the outside, and the
 | Phase | Added | Tests |
 |---|---|---|
 | F0 Orientation | `CLAUDE.md` at the repo root: architecture, ground rules, how to run, phase plan. | 109 passed, 1 skipped (live Ollama) |
+| F1 Live 3D landing | `web/landing.html` + `web/landing/` (three.js r128, MIT WebXR hand models, `live.js`): live "run this attack" (PIN once, shared `sessionStorage` key `dwarapala_demo_pin`), live scoreboard / Black Box stats, module cards marked Live / Coming soon from `/demo/capabilities`. `/` now redirects to `/app/landing.html`. Google Fonts link dropped (no new CDNs). | 109 passed, 1 skipped; headless Edge at 390px + desktop: BLOCKED (guard on), PAID (guard off) |

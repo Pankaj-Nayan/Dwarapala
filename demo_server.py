@@ -60,7 +60,7 @@ def create_demo_app(llm_provider: LLMProvider | None = None) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def root_redirect() -> RedirectResponse:
-        return RedirectResponse(url="/app/")
+        return RedirectResponse(url="/app/landing.html")
 
     app.include_router(
         create_demo_router(
