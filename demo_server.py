@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from agent.llm import LLMProvider
 from demo_harness import create_demo_router
+from demo_harness.shield import GuardianProvider
 from gateway.app import create_app
 from integrations.telegram import TelegramNotifier
 from payment_sandbox.sandbox import execute_payment
@@ -35,7 +36,10 @@ class SandboxRail:
         return execute_payment(request, decision)
 
 
-def create_demo_app(llm_provider: LLMProvider | None = None) -> FastAPI:
+def create_demo_app(
+    llm_provider: LLMProvider | None = None,
+    guardian_provider: GuardianProvider | None = None,
+) -> FastAPI:
     """Create the gateway FastAPI app wired to sandbox, /demo API, and /app UI."""
     telegram_notifier = TelegramNotifier()
 
@@ -67,6 +71,7 @@ def create_demo_app(llm_provider: LLMProvider | None = None) -> FastAPI:
             app.state.audit,
             llm_provider=llm_provider,
             notifier=telegram_notifier,
+            guardian_provider=guardian_provider,
         ),
         prefix="/demo",
     )
