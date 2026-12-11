@@ -1517,6 +1517,9 @@ button.stream-item:hover { border-color: rgba(245, 185, 56, 0.4); }
 .map-foot { margin-top: 8px; font-size: 11px; color: #8b7d63; }
 .lmap-frame { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); background: #10100f; }
 .lmap { width: 100%; background: #1b1b1b; }
+.map-empty { position: absolute; z-index: 700; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 16px; pointer-events: none; text-align: center; }
+.map-empty button { pointer-events: auto; }
+.map-empty-status { margin: 0; color: var(--amber-text); }
 .lmap-offline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 12.5px; color: #ffd08a; background: rgba(245, 158, 11, 0.12); border-bottom: 1px solid rgba(245, 158, 11, 0.3); }
 .lmap-svg { padding: 10px; display: flex; flex-direction: column; align-items: center; }
 .svg-marker { cursor: pointer; }
