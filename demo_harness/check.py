@@ -436,9 +436,61 @@ def _check_phone(value: str) -> list[dict[str, str]]:
 # A value that is not even a valid identifier is never "safe": floor it at amber.
 _AMBER_FLOOR_CODES = frozenset({"PHONE_BAD_FORMAT"})
 
+DEFAULT_RED_MIN = 65
+DEFAULT_AMBER_MIN = 30
 
-def evaluate_check(kind: CheckKind, value: str) -> dict[str, object]:
-    """Run offline risk checks on a UPI ID, QR payload, link, or phone number."""
+# v1.1: plain names for the QR scam types the engine already detects.
+QR_SCAM_TYPES = {
+    "QR_NOT_UPI": "Not a UPI payment QR",
+    "QR_RECEIVE_SCAM": "\"Scan to receive money\" scam",
+    "QR_NAME_MISMATCH": "Shop name does not match the payee",
+    "UPI_FLAGGED": "Payee on the fraud risk list",
+    "UPI_LOOKALIKE": "Look-alike payee UPI ID",
+    "UPI_IMPERSONATION": "Payee pretends to be help/support",
+    "UPI_NON_ASCII": "Disguised letters in the UPI ID",
+    "UPI_BAD_FORMAT": "Malformed UPI ID",
+}
+
+_QR_FIELD_NAMES = {
+    "pa": "Payee UPI ID", "pn": "Payee name", "am": "Amount", "cu": "Currency", "tn": "Note",
+    "mc": "Merchant code", "tr": "Reference", "tid": "Transaction id", "url": "Link", "mode": "Mode",
+}
+
+
+def parse_upi_qr(value: str) -> dict[str, object] | None:
+    """Split a upi://pay?... payload into labelled fields (first value of each, max 20)."""
+    parsed = urllib.parse.urlparse(value.strip())
+    if parsed.scheme.lower() != "upi":
+        return None
+    qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+    fields = []
+    for key in list(qs)[:20]:
+        fields.append({
+            "key": key[:20],
+            "label": _QR_FIELD_NAMES.get(key.lower(), "Other"),
+            "value": str(qs[key][0])[:200],
+        })
+    return {"scheme": parsed.scheme.lower(), "action": parsed.netloc.lower(), "fields": fields}
+
+
+def qr_scam_types(findings: list[dict[str, str]]) -> list[str]:
+    return [QR_SCAM_TYPES[f["code"]] for f in findings if f["code"] in QR_SCAM_TYPES and f["severity"] != "info"]
+
+
+def evaluate_check(
+    kind: CheckKind,
+    value: str,
+    *,
+    red_min: int = DEFAULT_RED_MIN,
+    amber_min: int = DEFAULT_AMBER_MIN,
+) -> dict[str, object]:
+    """Run offline risk checks on a UPI ID, QR payload, link, or phone number.
+
+    red_min / amber_min are the level boundaries (v1.1 admin-tunable, demo side only).
+    Any danger finding is always red.
+    """
+    if not 0 < amber_min < red_min <= 100:
+        raise ValueError("Invalid level boundaries")
     if kind == "upi_id":
         findings = _check_upi(value)
     elif kind == "qr":
@@ -459,19 +511,19 @@ def evaluate_check(kind: CheckKind, value: str) -> dict[str, object]:
         elif f["severity"] == "warn":
             score += 15
     if has_danger:
-        score = max(score, 65)
+        score = max(score, red_min)
     if any(f["code"] in _AMBER_FLOOR_CODES for f in findings):
-        score = max(score, 30)
+        score = max(score, amber_min)
     score = min(score, 100)
 
-    if score >= 65:
+    if score >= red_min:
         level: Level = "red"
-    elif score >= 30:
+    elif score >= amber_min:
         level = "amber"
     else:
         level = "green"
 
-    return {
+    result: dict[str, object] = {
         "kind": kind,
         "value": value,
         "score": score,
@@ -480,3 +532,7 @@ def evaluate_check(kind: CheckKind, value: str) -> dict[str, object]:
         "disclaimer": DISCLAIMER_EN,
         "disclaimer_kn": DISCLAIMER_KN,
     }
+    if kind == "qr":  # v1.1 additive fields
+        result["parsed"] = parse_upi_qr(value)
+        result["scam_types"] = qr_scam_types(findings)
+    return result
