@@ -26,7 +26,17 @@ class MandateStore:
         self._lock = Lock()
         self._mandates: dict[str, Mandate] = {}
         self._spent_paise: dict[str, int] = {}
+        self._mandate_locks: dict[str, Lock] = {}
         self._seen_request_ids: set[str] = set()
+
+    def lock_for(self, mandate_id: str) -> Lock:
+        """Return the per-mandate lock, creating it safely under the store lock."""
+        with self._lock:
+            lock = self._mandate_locks.get(mandate_id)
+            if lock is None:
+                lock = Lock()
+                self._mandate_locks[mandate_id] = lock
+            return lock
 
     def create(self, mandate: Mandate) -> Mandate:
         """Validate and store a new user mandate."""

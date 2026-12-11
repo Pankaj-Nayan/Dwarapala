@@ -95,50 +95,58 @@ def build_router(
     def submit_payment_request(request: PaymentRequest) -> PaymentResponse | JSONResponse:
         now = clock()
         is_duplicate = store.consume_request_id(request.request_id)
-        mandate = store.get(request.mandate_id)
-        spent_paise = store.get_spent(request.mandate_id) if mandate is not None else 0
 
-        try:
-            facts = merchant_validation.validate_payee(request.merchant_id, request.payee_vpa)
-            decision = policy.evaluate(
-                request,
-                mandate,
-                facts,
-                spent_paise,
-                is_duplicate,
-                now,
+        with store.lock_for(request.mandate_id):
+            mandate = store.get(request.mandate_id)
+            spent_paise = store.get_spent(request.mandate_id) if mandate is not None else 0
+
+            try:
+                facts = merchant_validation.validate_payee(
+                    request.merchant_id, request.payee_vpa
+                )
+                decision = policy.evaluate(
+                    request,
+                    mandate,
+                    facts,
+                    spent_paise,
+                    is_duplicate,
+                    now,
+                )
+                if len(decision.checks) != len(CHECK_NAMES) or tuple(
+                    c.check for c in decision.checks
+                ) != CHECK_NAMES:
+                    raise RuntimeError("Policy engine returned incomplete check results")
+            except Exception:
+                decision = _fail_closed_decision(request, now)
+                audit.record(request, decision)
+                return PaymentResponse(decision=decision, transaction=None)
+
+            if decision.verdict == Verdict.AUTHORIZED and all(
+                c.passed for c in decision.checks
+            ):
+                token = _sign_request(secret_bytes, request)
+                signed_decision = decision.model_copy(
+                    update={"authorization_token": token}
+                )
+                audit.record(request, signed_decision)
+
+                transaction: SandboxTransaction | None = None
+                if rail is not None:
+                    try:
+                        transaction = rail.execute(request, signed_decision)
+                    except Exception as exc:
+                        return JSONResponse(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            content={"detail": f"Payment rail error: {exc}"},
+                        )
+                    store.add_spend(request.mandate_id, request.amount_paise)
+
+                return PaymentResponse(decision=signed_decision, transaction=transaction)
+
+            blocked_decision = decision.model_copy(
+                update={"verdict": Verdict.BLOCKED, "authorization_token": None}
             )
-            if len(decision.checks) != len(CHECK_NAMES) or tuple(
-                c.check for c in decision.checks
-            ) != CHECK_NAMES:
-                raise RuntimeError("Policy engine returned incomplete check results")
-        except Exception:
-            decision = _fail_closed_decision(request, now)
-            audit.record(request, decision)
-            return PaymentResponse(decision=decision, transaction=None)
-
-        if decision.verdict == Verdict.AUTHORIZED and all(c.passed for c in decision.checks):
-            token = _sign_request(secret_bytes, request)
-            signed_decision = decision.model_copy(update={"authorization_token": token})
-            audit.record(request, signed_decision)
-
-            transaction: SandboxTransaction | None = None
-            if rail is not None:
-                try:
-                    transaction = rail.execute(request, signed_decision)
-                except Exception as exc:
-                    return JSONResponse(
-                        status_code=status.HTTP_502_BAD_GATEWAY,
-                        content={"detail": f"Payment rail error: {exc}"},
-                    )
-                store.add_spend(request.mandate_id, request.amount_paise)
-
-            return PaymentResponse(decision=signed_decision, transaction=transaction)
-
-        blocked_decision = decision.model_copy(
-            update={"verdict": Verdict.BLOCKED, "authorization_token": None}
-        )
-        audit.record(request, blocked_decision)
-        return PaymentResponse(decision=blocked_decision, transaction=None)
+            audit.record(request, blocked_decision)
+            return PaymentResponse(decision=blocked_decision, transaction=None)
 
     return router
