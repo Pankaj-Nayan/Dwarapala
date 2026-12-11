@@ -3054,6 +3054,213 @@
     renderSideNav();
     mountStaticSubtabs();
 
+    var sentraHoldTimer = null;
+    function setupSentraPanel() {
+      var fetchBtn = document.getElementById("sentra-fetch-btn");
+      var inboxList = document.getElementById("sentra-inbox-list");
+      var scanBtn = document.getElementById("sentra-scan-btn");
+      var holdBtn = document.getElementById("sentra-hold-btn");
+      var out = document.getElementById("sentra-result");
+      if (!scanBtn || !holdBtn || !out) {
+        return;
+      }
+
+      if (fetchBtn && inboxList) {
+        fetchBtn.addEventListener("click", async function () {
+          var emailVal = (document.getElementById("sentra-imap-email").value || "").trim();
+          var passVal = (document.getElementById("sentra-imap-pass").value || "").trim();
+          var hostVal = (document.getElementById("sentra-imap-host").value || "imap.gmail.com").trim();
+          var limitVal = parseInt(document.getElementById("sentra-imap-limit").value, 10) || 5;
+
+          fetchBtn.disabled = true;
+          clearNode(inboxList);
+          inboxList.appendChild(el("div", "loading-card", "Connecting to INBOX and scanning latest emails..."));
+          try {
+            var data = await apiCall(
+              "POST",
+              "/sentra/fetch-inbox",
+              {
+                email: emailVal,
+                app_password: passVal,
+                imap_host: hostVal,
+                limit: limitVal
+              },
+              true
+            );
+            clearNode(inboxList);
+            if (!data.emails || !data.emails.length) {
+              inboxList.appendChild(el("p", "muted", "No emails found in INBOX."));
+              return;
+            }
+            data.emails.forEach(function (item) {
+              var s = item.scan || {};
+              var isSafe = s.verdict === "SAFE";
+              var card = el("div", "result-card " + (isSafe ? "result-authorized" : "result-blocked"));
+              var label = isSafe ? "REAL / SAFE" : "FAKE (" + s.verdict + " " + s.risk_score + "/100)";
+              card.appendChild(el("span", "result-badge " + (isSafe ? "badge-authorized" : "badge-blocked"), label));
+              card.appendChild(el("p", "result-headline", item.subject || "(no subject)"));
+              card.appendChild(el("p", "muted", "From: " + (item.sender || "") + (item.date ? " • " + item.date : "")));
+              if (item.snippet) {
+                card.appendChild(el("p", "muted", item.snippet));
+              }
+              if (Array.isArray(s.signals) && s.signals.length) {
+                var ul = el("ul", "reason-list");
+                s.signals.forEach(function (sig) {
+                  ul.appendChild(el("li", "", sig.detail));
+                });
+                card.appendChild(ul);
+              }
+              if (!isSafe && "speechSynthesis" in window && s.voice_warning) {
+                var spk = el("button", "secondary-btn", "Speak voice alert");
+                spk.type = "button";
+                spk.addEventListener("click", function () {
+                  window.speechSynthesis.cancel();
+                  var utter = new SpeechSynthesisUtterance(
+                    state.lang === "kn" ? s.voice_warning_kn : s.voice_warning
+                  );
+                  utter.lang = state.lang === "kn" ? "kn-IN" : "en-IN";
+                  window.speechSynthesis.speak(utter);
+                });
+                card.appendChild(spk);
+              }
+              inboxList.appendChild(card);
+            });
+          } catch (err) {
+            if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
+              renderErrorCard(inboxList, err.message);
+            } else {
+              clearNode(inboxList);
+            }
+          } finally {
+            fetchBtn.disabled = false;
+          }
+        });
+      }
+
+      scanBtn.addEventListener("click", async function () {
+        var sender = (document.getElementById("sentra-sender").value || "").trim();
+        var body = (document.getElementById("sentra-body").value || "").trim();
+        if (!sender || !body) {
+          renderErrorCard(out, "Enter both sender and message body.");
+          return;
+        }
+        scanBtn.disabled = true;
+        try {
+          var res = await apiCall("POST", "/sentra/scan-inbox", { sender: sender, body: body }, true);
+          clearNode(out);
+          var isSafe = res.verdict === "SAFE";
+          var card = el("div", "result-card " + (isSafe ? "result-authorized" : "result-blocked"));
+          card.appendChild(
+            el("span", "result-badge " + (isSafe ? "badge-authorized" : "badge-blocked"), res.verdict + " (" + res.risk_score + "/100 • Trust: " + res.trust_level + ")")
+          );
+          card.appendChild(el("p", "result-headline", res.voice_warning));
+          if (state.lang === "kn" || state.lang === "both") {
+            card.appendChild(el("p", "kn-line", res.voice_warning_kn));
+          }
+          if (Array.isArray(res.signals) && res.signals.length) {
+            var ul = el("ul", "reason-list");
+            res.signals.forEach(function (sig) {
+              ul.appendChild(el("li", "", sig.detail));
+            });
+            card.appendChild(ul);
+          }
+          if ("speechSynthesis" in window) {
+            var speakBtn = el("button", "secondary-btn", "Speak voice alert");
+            speakBtn.type = "button";
+            speakBtn.addEventListener("click", function () {
+              window.speechSynthesis.cancel();
+              var utter = new SpeechSynthesisUtterance(
+                state.lang === "kn" ? res.voice_warning_kn : res.voice_warning
+              );
+              utter.lang = state.lang === "kn" ? "kn-IN" : "en-IN";
+              window.speechSynthesis.speak(utter);
+            });
+            card.appendChild(speakBtn);
+          }
+          out.appendChild(card);
+        } catch (err) {
+          if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
+            renderErrorCard(out, err.message);
+          }
+        } finally {
+          scanBtn.disabled = false;
+        }
+      });
+
+      holdBtn.addEventListener("click", async function () {
+        var sender = (document.getElementById("sentra-sender").value || "").trim();
+        var body = (document.getElementById("sentra-body").value || "").trim();
+        if (!sender || !body) {
+          renderErrorCard(out, "Enter both sender and message body.");
+          return;
+        }
+        holdBtn.disabled = true;
+        if (sentraHoldTimer) {
+          clearInterval(sentraHoldTimer);
+          sentraHoldTimer = null;
+        }
+        try {
+          var held = await apiCall(
+            "POST",
+            "/sentra/hold",
+            {
+              action_type: "send_email",
+              summary: "Reply to " + sender,
+              payload: { recipient: sender, preview: body.slice(0, 120) },
+              origin: "stranger_email"
+            },
+            true
+          );
+          clearNode(out);
+          var card = el("div", "result-card result-skipped");
+          var badge = el("span", "result-badge badge-skipped", "10s HOLD BUFFER");
+          var headline = el("p", "result-headline", held.summary + " (" + held.remaining_seconds + "s left)");
+          var undoBtn = el("button", "danger-btn", "1-Tap Undo (Cancel)");
+          undoBtn.type = "button";
+          undoBtn.addEventListener("click", async function () {
+            undoBtn.disabled = true;
+            if (sentraHoldTimer) {
+              clearInterval(sentraHoldTimer);
+              sentraHoldTimer = null;
+            }
+            var cancelled = await apiCall("POST", "/sentra/hold/" + held.hold_id + "/cancel", {}, true);
+            badge.textContent = cancelled.status;
+            headline.textContent = "Cancelled during 10-second undo window. Nothing was sent.";
+          });
+          card.appendChild(badge);
+          card.appendChild(headline);
+          card.appendChild(undoBtn);
+          out.appendChild(card);
+
+          sentraHoldTimer = setInterval(async function () {
+            try {
+              var cur = await apiCall("POST", "/sentra/hold/" + held.hold_id + "/commit", {}, true);
+              if (cur.status === "COMMITTED") {
+                clearInterval(sentraHoldTimer);
+                sentraHoldTimer = null;
+                badge.className = "result-badge badge-authorized";
+                badge.textContent = "COMMITTED";
+                headline.textContent = "Hold elapsed: outbound action committed.";
+                undoBtn.disabled = true;
+              } else {
+                headline.textContent = cur.summary + " (" + cur.remaining_seconds + "s left)";
+              }
+            } catch (_e) {
+              clearInterval(sentraHoldTimer);
+              sentraHoldTimer = null;
+            }
+          }, 1000);
+        } catch (err) {
+          if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
+            renderErrorCard(out, err.message);
+          }
+        } finally {
+          holdBtn.disabled = false;
+        }
+      });
+    }
+    setupSentraPanel();
+
     try {
       var pages = await apiCall("GET", "/demo/pages", undefined, false);
       cachedPages = pages || [];

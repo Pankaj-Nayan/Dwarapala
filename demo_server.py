@@ -183,4 +183,7 @@ def create_demo_app(
     if _WEB_DIR.is_dir():
         app.mount("/app", StaticFiles(directory=str(_WEB_DIR), html=True), name="app")
     app.include_router(__import__("integrations.razorpay", fromlist=["create_razorpay_router"]).create_razorpay_router(), prefix="/razorpay")  # Razorpay
+    from integrations.sentra import HoldBuffer, create_sentra_router
+    app.state.sentra_holds = HoldBuffer(hold_seconds=10.0)
+    app.include_router(create_sentra_router(app.state.sentra_holds), prefix="/sentra")  # Sentra
     return app
