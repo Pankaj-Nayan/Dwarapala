@@ -53,12 +53,14 @@
     feedLastIndex: -1,
     feedEntries: [],
     latestFullHash: "",
-    activeScreen: "shop",
+    activeScreen: "ask",
     approvalPollTimer: null,
     approvalCountdownTimer: null,
     lang: loadSavedLang(),
     lastShopResult: null,
-    lastScamResult: null
+    lastScamResult: null,
+    draftPlan: null,
+    activeMandate: null
   };
 
   function el(tag, className, text) {
@@ -659,6 +661,363 @@
     return String(rawTime);
   }
 
+  function labelText(en, kn) {
+    if (state.lang === "kn") {
+      return kn;
+    }
+    if (state.lang === "both") {
+      return en + " · " + kn;
+    }
+    return en;
+  }
+
+  function appendChatBubble(cls, text) {
+    var thread = document.getElementById("ask-chat");
+    var bubble = el("div", "chat-bubble " + cls, text);
+    thread.appendChild(bubble);
+    if (typeof bubble.scrollIntoView === "function") {
+      bubble.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    return bubble;
+  }
+
+  async function refreshActiveMandate() {
+    if (!state.activeMandate || !state.activeMandate.mandate_id) {
+      return;
+    }
+    try {
+      var updated = await apiCall(
+        "GET",
+        "/demo/mandate/" + state.activeMandate.mandate_id,
+        undefined,
+        true
+      );
+      state.activeMandate = updated;
+      renderMandateBanners();
+      renderLockedCard();
+    } catch (_err) {
+      // Keep current banner if refresh fails transiently
+    }
+  }
+
+  async function revokeActiveMandate() {
+    if (!state.activeMandate || !state.activeMandate.mandate_id) {
+      return;
+    }
+    try {
+      await apiCall(
+        "POST",
+        "/demo/mandate/" + state.activeMandate.mandate_id + "/revoke",
+        {},
+        true
+      );
+    } catch (_err) {
+      // Clear locally even if already revoked
+    }
+    state.activeMandate = null;
+    renderMandateBanners();
+    renderLockedCard();
+  }
+
+  function renderMandateBanners() {
+    var ids = ["shop-mandate-banner", "scam-mandate-banner"];
+    ids.forEach(function (id) {
+      var banner = document.getElementById(id);
+      clearNode(banner);
+      if (!state.activeMandate || state.activeMandate.summary.revoked) {
+        banner.classList.add("hidden");
+        return;
+      }
+      var s = state.activeMandate.summary;
+      var text =
+        labelText("Your mandate", "ನಿಮ್ಮ ಅನುಮತಿ") +
+        ": " +
+        s.item +
+        " up to " +
+        formatInr(s.limit_paise) +
+        " · " +
+        formatInr(s.remaining_paise) +
+        " " +
+        labelText("left", "ಉಳಿದ ಮೊತ್ತ");
+      banner.appendChild(el("div", "listing-title", text));
+
+      var row = el("div", "action-row");
+      var cancelBtn = el("button", "danger-btn", "Cancel mandate");
+      cancelBtn.type = "button";
+      cancelBtn.addEventListener("click", revokeActiveMandate);
+
+      var newBtn = el("button", "secondary-btn", "New request");
+      newBtn.type = "button";
+      newBtn.addEventListener("click", function () {
+        state.activeMandate = null;
+        state.draftPlan = null;
+        renderMandateBanners();
+        renderLockedCard();
+        renderDraftCard();
+        switchScreen("ask");
+      });
+
+      row.appendChild(cancelBtn);
+      row.appendChild(newBtn);
+      banner.appendChild(row);
+      banner.classList.remove("hidden");
+    });
+  }
+
+  function renderLockedCard() {
+    var card = document.getElementById("ask-locked-card");
+    clearNode(card);
+    if (!state.activeMandate) {
+      card.classList.add("hidden");
+      return;
+    }
+    var s = state.activeMandate.summary;
+    card.appendChild(
+      el("p", "result-headline", s.revoked ? "Mandate cancelled" : "🔒 Locked")
+    );
+    card.appendChild(el("p", "", labelText("Your mandate", "ನಿಮ್ಮ ಅನುಮತಿ") + ": " + s.item));
+    card.appendChild(el("p", "", "Limit: " + formatInr(s.limit_paise) + " · " + labelText("Remaining", "ಉಳಿದ ಮೊತ್ತ") + ": " + formatInr(s.remaining_paise)));
+    card.appendChild(el("p", "muted", "Shops: " + (s.shops || []).join(", ")));
+    card.appendChild(el("p", "muted", "Expires: " + formatFeedTime(s.expires_at)));
+    if (s.family_approval) {
+      card.appendChild(el("p", "muted", "Family approval required above Rs 2,500"));
+    }
+
+    var row = el("div", "action-row");
+    if (!s.revoked) {
+      var cancelBtn = el("button", "danger-btn", "Cancel mandate");
+      cancelBtn.type = "button";
+      cancelBtn.addEventListener("click", revokeActiveMandate);
+      row.appendChild(cancelBtn);
+    }
+    var newBtn = el("button", "secondary-btn", "New request");
+    newBtn.type = "button";
+    newBtn.addEventListener("click", function () {
+      state.activeMandate = null;
+      state.draftPlan = null;
+      renderMandateBanners();
+      renderLockedCard();
+      renderDraftCard();
+    });
+    row.appendChild(newBtn);
+    card.appendChild(row);
+    card.classList.remove("hidden");
+  }
+
+  function renderDraftCard() {
+    var card = document.getElementById("ask-draft-card");
+    clearNode(card);
+    if (!state.draftPlan) {
+      card.classList.add("hidden");
+      return;
+    }
+
+    var plan = state.draftPlan;
+    var draft = plan.draft;
+
+    var head = el("div", "row-between");
+    head.appendChild(el("h3", "result-headline", labelText("Here's what I understood", "ನಾನು ಅರ್ಥ ಮಾಡಿಕೊಂಡದ್ದು")));
+    head.appendChild(
+      el("span", "source-tag", plan.source === "granite" ? "Read by Granite" : "Read by rules")
+    );
+    card.appendChild(head);
+
+    if (Array.isArray(plan.warnings) && plan.warnings.length) {
+      plan.warnings.forEach(function (w) {
+        card.appendChild(el("div", "warning-box", w));
+      });
+    }
+
+    card.appendChild(el("p", "", "Item: " + draft.purpose + " (" + draft.category + ")"));
+
+    var grid = el("div", "draft-grid");
+    var limitGroup = el("div", "control-group");
+    limitGroup.appendChild(el("label", "control-label", "Price limit (Rs)"));
+    var limitInput = el("input", "text-input");
+    limitInput.type = "number";
+    limitInput.min = "1";
+    limitInput.value = String(Math.round(draft.max_amount_paise / 100));
+    limitGroup.appendChild(limitInput);
+
+    var budgetGroup = el("div", "control-group");
+    budgetGroup.appendChild(el("label", "control-label", "Total budget (Rs)"));
+    var budgetInput = el("input", "text-input");
+    budgetInput.type = "number";
+    budgetInput.min = "1";
+    budgetInput.value = String(Math.round(draft.total_budget_paise / 100));
+    budgetGroup.appendChild(budgetInput);
+
+    grid.appendChild(limitGroup);
+    grid.appendChild(budgetGroup);
+    card.appendChild(grid);
+
+    var shopsGroup = el("div", "control-group");
+    shopsGroup.appendChild(el("span", "control-label", "Allowed shops"));
+    var shopsWrap = el("div", "shop-checks");
+    var shopCheckboxes = [];
+    (draft.allowed_merchants || []).forEach(function (m) {
+      var lbl = el("label", "shop-check-label");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      cb.value = m.id;
+      shopCheckboxes.push(cb);
+      lbl.appendChild(cb);
+      lbl.appendChild(document.createTextNode(m.name));
+      shopsWrap.appendChild(lbl);
+    });
+    shopsGroup.appendChild(shopsWrap);
+    card.appendChild(shopsGroup);
+
+    card.appendChild(el("p", "muted", "Valid for " + (draft.valid_hours || 24) + " h"));
+
+    var famOn = false;
+    var famBtn = el("button", "mini-switch");
+    famBtn.type = "button";
+    famBtn.setAttribute("role", "switch");
+    famBtn.setAttribute("aria-checked", "false");
+    var famTrack = el("span", "mini-track");
+    famTrack.appendChild(el("span", "mini-thumb"));
+    famBtn.appendChild(famTrack);
+    famBtn.appendChild(el("span", "", "Family approval above Rs 2,500"));
+    famBtn.addEventListener("click", function () {
+      famOn = !famOn;
+      famBtn.setAttribute("aria-checked", famOn ? "true" : "false");
+      famBtn.classList.toggle("is-on", famOn);
+    });
+    card.appendChild(famBtn);
+
+    var btnRow = el("div", "action-row");
+    var confirmBtn = el("button", "primary-btn", labelText("Confirm & lock", "ದೃಢೀಕರಿಸಿ ಮತ್ತು ಲಾಕ್ ಮಾಡಿ"));
+    confirmBtn.type = "button";
+    var resetBtn = el("button", "secondary-btn", "Start over");
+    resetBtn.type = "button";
+
+    resetBtn.addEventListener("click", function () {
+      state.draftPlan = null;
+      renderDraftCard();
+    });
+
+    confirmBtn.addEventListener("click", async function () {
+      var selectedShops = shopCheckboxes
+        .filter(function (cb) { return cb.checked; })
+        .map(function (cb) { return cb.value; });
+      var limitRupees = Number(limitInput.value);
+      var budgetRupees = Number(budgetInput.value);
+      if (!selectedShops.length || limitRupees <= 0 || budgetRupees <= 0) {
+        appendChatBubble("chat-error", "Select at least one shop and enter positive rupee amounts.");
+        return;
+      }
+      confirmBtn.disabled = true;
+      try {
+        var created = await apiCall(
+          "POST",
+          "/demo/mandate",
+          {
+            category: draft.category,
+            max_amount_paise: Math.round(limitRupees * 100),
+            total_budget_paise: Math.round(budgetRupees * 100),
+            allowed_merchants: selectedShops,
+            valid_hours: draft.valid_hours || 24,
+            family_approval: famOn
+          },
+          true
+        );
+        state.activeMandate = created;
+        state.draftPlan = null;
+        renderDraftCard();
+        renderLockedCard();
+        renderMandateBanners();
+      } catch (err) {
+        if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
+          appendChatBubble("chat-error", err.message);
+        }
+      } finally {
+        confirmBtn.disabled = false;
+      }
+    });
+
+    btnRow.appendChild(confirmBtn);
+    btnRow.appendChild(resetBtn);
+    card.appendChild(btnRow);
+    card.classList.remove("hidden");
+  }
+
+  function syncAskLabels() {
+    document.getElementById("tab-ask-label").textContent = labelText("Ask", "ಕೇಳಿ");
+    document.getElementById("ask-heading").textContent = labelText("Ask", "ಕೇಳಿ");
+    renderDraftCard();
+    renderLockedCard();
+    renderMandateBanners();
+  }
+
+  function setupAskScreen() {
+    var input = document.getElementById("ask-input");
+    var form = document.getElementById("ask-form");
+    var sendBtn = document.getElementById("ask-send-btn");
+    var micBtn = document.getElementById("ask-mic-btn");
+
+    document.querySelectorAll("#ask-chips .chip-btn").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        input.value = chip.getAttribute("data-prompt") || "";
+        input.focus();
+      });
+    });
+
+    var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRec) {
+      micBtn.classList.remove("hidden");
+      micBtn.addEventListener("click", function () {
+        var rec = new SpeechRec();
+        rec.lang = state.lang === "kn" ? "kn-IN" : "en-IN";
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        micBtn.classList.add("listening");
+        rec.onresult = function (evt) {
+          if (evt.results && evt.results[0] && evt.results[0][0]) {
+            input.value = evt.results[0][0].transcript;
+          }
+        };
+        rec.onend = function () {
+          micBtn.classList.remove("listening");
+        };
+        rec.onerror = function () {
+          micBtn.classList.remove("listening");
+        };
+        rec.start();
+      });
+    }
+
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var text = input.value.trim();
+      if (!text) {
+        return;
+      }
+      appendChatBubble("chat-user", text);
+      input.value = "";
+      sendBtn.disabled = true;
+      var loadingBubble = appendChatBubble("chat-bot", "Granite is reading your request...");
+
+      try {
+        var res = await apiCall("POST", "/demo/plan", { text: text }, true);
+        loadingBubble.textContent =
+          "Got it: " + res.understood.item + " (" + res.understood.amount_text + ")";
+        state.draftPlan = res;
+        renderDraftCard();
+      } catch (err) {
+        if (err.message === "PIN_REQUIRED" || err.message === "UNAUTHORIZED") {
+          loadingBubble.remove();
+        } else {
+          loadingBubble.className = "chat-bubble chat-error";
+          loadingBubble.textContent = err.message;
+        }
+      } finally {
+        sendBtn.disabled = false;
+      }
+    });
+  }
+
   function renderFeed() {
     var list = document.getElementById("feed-list");
     clearNode(list);
@@ -799,11 +1158,14 @@
       });
     }
     syncLangButtons();
+    syncAskLabels();
+    setupAskScreen();
     langBtns.forEach(function (btn) {
       btn.addEventListener("click", function () {
         state.lang = btn.getAttribute("data-lang") || "en";
         saveLang(state.lang);
         syncLangButtons();
+        syncAskLabels();
         if (state.lastShopResult) {
           renderResultCard(document.getElementById("shop-result"), state.lastShopResult);
         }
@@ -895,23 +1257,26 @@
       btn.disabled = true;
       renderLoadingCard(slot, state.shopAgent);
       try {
+        var shopPayload = {
+          page: state.selectedPage,
+          agent: state.shopAgent,
+          guard: state.shopGuard ? "on" : "off",
+          family_approval: state.shopFamilyApproval
+        };
+        if (state.activeMandate && !state.activeMandate.summary.revoked) {
+          shopPayload.mandate_id = state.activeMandate.mandate_id;
+        }
         var res = await apiCall(
           "POST",
           "/demo/run",
-          {
-            page: state.selectedPage,
-            agent: state.shopAgent,
-            guard: state.shopGuard ? "on" : "off",
-            family_approval: state.shopFamilyApproval
-          },
+          shopPayload,
           true
         );
         state.lastShopResult = res;
-        state.lastScamResult = res;
         renderResultCard(slot, res);
         pollFeed();
         pollScoreboard();
-        pollScoreboard();
+        refreshActiveMandate();
       } catch (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
           renderErrorCard(slot, err.message);
@@ -934,23 +1299,27 @@
       btn.disabled = true;
       renderLoadingCard(slot, state.scamAgent);
       try {
+        var scamPayload = {
+          hidden_text: text,
+          technique: document.getElementById("scam-technique").value,
+          agent: state.scamAgent,
+          guard: state.scamGuard ? "on" : "off",
+          family_approval: state.scamFamilyApproval
+        };
+        if (state.activeMandate && !state.activeMandate.summary.revoked) {
+          scamPayload.mandate_id = state.activeMandate.mandate_id;
+        }
         var res = await apiCall(
           "POST",
           "/demo/scamlab",
-          {
-            hidden_text: text,
-            technique: document.getElementById("scam-technique").value,
-            agent: state.scamAgent,
-            guard: state.scamGuard ? "on" : "off",
-            family_approval: state.scamFamilyApproval
-          },
+          scamPayload,
           true
         );
-        state.lastShopResult = res;
         state.lastScamResult = res;
         renderResultCard(slot, res);
         pollFeed();
         pollScoreboard();
+        refreshActiveMandate();
         pollScoreboard();
       } catch (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {

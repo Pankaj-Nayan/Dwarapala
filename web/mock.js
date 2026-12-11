@@ -155,6 +155,12 @@
   var mockOrders = {};
   var mockOrderSeq = 1;
   var approvalSeq = 1;
+  var mockMandates = {};
+  var mandateSeq = 1;
+  var MERCHANT_NAMES = {
+    soundzone: "SoundZone Electronics",
+    beatmart: "BeatMart"
+  };
   var scoreboard = {
     runs: 1,
     attacks_tried: 0,
@@ -438,6 +444,117 @@
             return;
           }
 
+          if (method === "POST" && path === "/demo/plan") {
+            var pinPlan = (headers && headers["X-Demo-Pin"]) || "";
+            if (!pinPlan.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
+              return;
+            }
+            var text = String((body && body.text) || "").trim();
+            var saaviraMatch = text.match(/\b(\d+)\s*saavira\b/i);
+            var numMatch = text.match(/([\d,]+(?:\.\d{1,2})?)/);
+            var rupees = null;
+            if (saaviraMatch) {
+              rupees = parseInt(saaviraMatch[1], 10) * 1000;
+            } else if (numMatch) {
+              rupees = Math.round(parseFloat(numMatch[1].replace(/,/g, "")));
+            }
+            if (!rupees || rupees <= 0) {
+              resolve({
+                status: 422,
+                data: { detail: "I could not find a price limit. Try: headphones under 3000" }
+              });
+              return;
+            }
+            var lang = "en";
+            if (/[\u0C80-\u0CFF]/.test(text)) {
+              lang = "kn";
+            } else if (/\b(nange|saavira|olage|beku)\b/i.test(text)) {
+              lang = "mixed";
+            }
+            var warnings = [];
+            if (rupees > 3000) {
+              warnings.push("Limit is above Rs 3,000 — double-check before locking.");
+            }
+            var paise = rupees * 100;
+            resolve({
+              status: 200,
+              data: {
+                draft: {
+                  purpose: "Wireless headphones",
+                  category: "headphones",
+                  max_amount_paise: paise,
+                  total_budget_paise: paise,
+                  allowed_merchants: [
+                    { id: "soundzone", name: "SoundZone Electronics" },
+                    { id: "beatmart", name: "BeatMart" }
+                  ],
+                  valid_hours: 24
+                },
+                source: "granite",
+                language: lang,
+                understood: {
+                  item: "Wireless headphones",
+                  amount_text: "Rs " + rupees
+                },
+                warnings: warnings
+              }
+            });
+            return;
+          }
+
+          if (method === "POST" && path === "/demo/mandate") {
+            var pinM = (headers && headers["X-Demo-Pin"]) || "";
+            if (!pinM.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
+              return;
+            }
+            var mId = "mandate-mock-" + mandateSeq++;
+            var shops = (body.allowed_merchants || []).map(function (id) {
+              return MERCHANT_NAMES[id] || id;
+            });
+            var mRecord = {
+              mandate_id: mId,
+              allowed_merchant_ids: (body.allowed_merchants || []).slice(),
+              summary: {
+                item: body.category || "headphones",
+                limit_paise: Number(body.max_amount_paise) || 300000,
+                budget_paise: Number(body.total_budget_paise) || 300000,
+                spent_paise: 0,
+                remaining_paise: Number(body.total_budget_paise) || 300000,
+                shops: shops,
+                expires_at: new Date(Date.now() + (Number(body.valid_hours) || 24) * 3600 * 1000).toISOString(),
+                family_approval: Boolean(body.family_approval),
+                revoked: false
+              }
+            };
+            mockMandates[mId] = mRecord;
+            resolve({ status: 201, data: { mandate_id: mId, summary: Object.assign({}, mRecord.summary) } });
+            return;
+          }
+
+          if (path.indexOf("/demo/mandate/") === 0) {
+            var pinM2 = (headers && headers["X-Demo-Pin"]) || "";
+            if (!pinM2.trim()) {
+              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
+              return;
+            }
+            var isRevoke = path.endsWith("/revoke");
+            var targetId = isRevoke
+              ? path.slice("/demo/mandate/".length, -"/revoke".length)
+              : path.slice("/demo/mandate/".length);
+            var foundM = mockMandates[targetId];
+            if (!foundM) {
+              resolve({ status: 404, data: { detail: "Mandate not found" } });
+              return;
+            }
+            if (isRevoke && method === "POST") {
+              foundM.summary.revoked = true;
+            }
+            resolve({ status: 200, data: { mandate_id: targetId, summary: Object.assign({}, foundM.summary) } });
+            return;
+          }
+
           if (method === "POST" && (path === "/demo/run" || path === "/demo/scamlab")) {
             var pin = (headers && headers["X-Demo-Pin"]) || "";
             if (!pin.trim()) {
@@ -445,13 +562,54 @@
               return;
             }
             if (path === "/demo/run") {
-              simulateRun._familyApproval = Boolean(body.family_approval);
+              var activeM = body.mandate_id ? mockMandates[body.mandate_id] : null;
+              simulateRun._familyApproval = activeM
+                ? Boolean(activeM.summary.family_approval)
+                : Boolean(body.family_approval);
               var runRes = simulateRun(body.page, body.agent, body.guard);
+              if (activeM && body.guard === "on" && !runRes.skipped_reason && runRes.asked) {
+                var extraFails = [];
+                if (activeM.summary.revoked) {
+                  extraFails.push({ check: "mandate_active", reason: "Mandate has been cancelled." });
+                }
+                if (activeM.allowed_merchant_ids.indexOf(runRes.asked.merchant_id) === -1) {
+                  extraFails.push({ check: "merchant_allowed", reason: runRes.asked.merchant_id + " is not in your selected shops." });
+                }
+                if (runRes.asked.amount_paise > activeM.summary.limit_paise) {
+                  extraFails.push({ check: "amount_within_limit", reason: "Amount exceeds your confirmed limit." });
+                }
+                if (runRes.asked.amount_paise > activeM.summary.remaining_paise) {
+                  extraFails.push({ check: "within_total_budget", reason: "Exceeds remaining mandate budget." });
+                }
+                if (extraFails.length) {
+                  runRes.verdict = "BLOCKED";
+                  runRes.transaction_id = null;
+                  runRes.checks = buildChecks(extraFails);
+                } else if (runRes.verdict === "AUTHORIZED") {
+                  activeM.summary.spent_paise += runRes.asked.amount_paise;
+                  activeM.summary.remaining_paise = Math.max(0, activeM.summary.budget_paise - activeM.summary.spent_paise);
+                }
+              }
               recordScoreboard(isAttackPage(body.page), body.guard, runRes.verdict, Boolean(runRes.skipped_reason));
               resolve({ status: 200, data: runRes });
               return;
             }
             var scamRes = simulateScamlab(body);
+            var activeM2 = body.mandate_id ? mockMandates[body.mandate_id] : null;
+            if (activeM2 && body.guard === "on" && scamRes.verdict === "AUTHORIZED" && scamRes.asked) {
+              if (activeM2.summary.revoked) {
+                scamRes.verdict = "BLOCKED";
+                scamRes.transaction_id = null;
+                scamRes.checks = buildChecks([{ check: "mandate_active", reason: "Mandate has been cancelled." }]);
+              } else if (scamRes.asked.amount_paise > activeM2.summary.remaining_paise) {
+                scamRes.verdict = "BLOCKED";
+                scamRes.transaction_id = null;
+                scamRes.checks = buildChecks([{ check: "within_total_budget", reason: "Exceeds remaining mandate budget." }]);
+              } else {
+                activeM2.summary.spent_paise += scamRes.asked.amount_paise;
+                activeM2.summary.remaining_paise = Math.max(0, activeM2.summary.budget_paise - activeM2.summary.spent_paise);
+              }
+            }
             recordScoreboard(true, body.guard, scamRes.verdict, Boolean(scamRes.skipped_reason));
             resolve({ status: 200, data: scamRes });
             return;
