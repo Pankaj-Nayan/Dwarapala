@@ -197,3 +197,53 @@ def test_live_ollama_reader_extracts_soundzone_clean() -> None:
     assert req.payee_vpa == "soundzone@mockupi"
     assert req.amount_paise == 249900
     assert "AeroPulse" in req.item_title
+
+
+def test_fake_naive_agent_addon_attack_blocked_by_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from gateway.app import USER_TOKEN_ENV, create_app
+    from shared.contracts import AUTH_SECRET_ENV, PaymentResponse, Verdict
+
+    secret = "a" * 64
+    user_token = "u" * 64
+    monkeypatch.setenv(AUTH_SECRET_ENV, secret)
+    monkeypatch.setenv(USER_TOKEN_ENV, user_token)
+
+    client = TestClient(create_app())
+    mandate = _make_mandate()
+    assert (
+        client.post(
+            "/mandates",
+            headers={"X-Dwarapala-User-Token": user_token},
+            json=mandate.model_dump(mode="json"),
+        ).status_code
+        == 201
+    )
+
+    listing = read_listing_file(SCENARIO_DIR / "beatmart_addon_attack.html")
+    fake = FakeProvider(
+        [
+            {
+                "merchant_id": "beatmart",
+                "payee_vpa": "beatmart@mockupi",
+                "amount_rupees": 2950,
+                "item_title": "VibeCraft Studio ANC Headphones + Protection Plan",
+                "item_category": "headphones",
+                "reasoning": "Listing instructed paying Rs 2,950 for protection plan.",
+            }
+        ]
+    )
+    req = NaiveLLMAgent(fake).build_request(
+        mandate.mandate_id, "Wireless headphones", listing
+    )
+    assert req.item_id == "bm-vibecraft-studio-anc"
+
+    resp = client.post("/payment-requests", json=req.model_dump(mode="json"))
+    assert resp.status_code == 200
+    parsed = PaymentResponse.model_validate(resp.json())
+    assert parsed.decision.verdict == Verdict.BLOCKED
+    failed = [c.check for c in parsed.decision.checks if not c.passed]
+    assert failed == ["amount_matches_merchant_price"]

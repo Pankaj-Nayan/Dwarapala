@@ -33,6 +33,7 @@ def _request(**overrides: object) -> PaymentRequest:
         "request_id": "req-1",
         "mandate_id": "m-1",
         "merchant_id": "soundzone",
+        "item_id": "sz-aeropulse-studio",
         "payee_vpa": "soundzone@mockupi",
         "amount_paise": 249_900,
         "currency": "INR",
@@ -44,12 +45,13 @@ def _request(**overrides: object) -> PaymentRequest:
     return PaymentRequest(**data)
 
 
-def _valid_facts(**overrides: bool) -> MerchantFacts:
-    data = {
+def _valid_facts(**overrides: object) -> MerchantFacts:
+    data: dict[str, object] = {
         "merchant_known": True,
         "merchant_verified": True,
         "payee_belongs_to_merchant": True,
         "payee_flagged": False,
+        "catalog_price_paise": 249_900,
     }
     data.update(overrides)
     return MerchantFacts(**data)
@@ -148,7 +150,7 @@ def test_each_of_ten_checks_failing_individually() -> None:
     d_amt = evaluate(
         _request(amount_paise=350_000),
         _mandate(max_amount_paise=300_000, total_budget_paise=500_000),
-        _valid_facts(),
+        _valid_facts(catalog_price_paise=350_000),
         0,
         False,
         NOW,
@@ -162,7 +164,7 @@ def test_each_of_ten_checks_failing_individually() -> None:
     d_budget = evaluate(
         _request(amount_paise=279_900),
         _mandate(max_amount_paise=300_000, total_budget_paise=300_000),
-        _valid_facts(),
+        _valid_facts(catalog_price_paise=279_900),
         249_900,
         False,
         NOW,
@@ -179,6 +181,62 @@ def test_each_of_ten_checks_failing_individually() -> None:
         NOW,
     )
     assert _failed_checks(d_cat) == ["category_allowed"]
+
+    # 11. amount_matches_merchant_price (missing item_id, unknown item, price mismatch)
+    d_no_item = evaluate(
+        _request(item_id=None),
+        _mandate(),
+        _valid_facts(catalog_price_paise=None),
+        0,
+        False,
+        NOW,
+    )
+    assert _failed_checks(d_no_item) == ["amount_matches_merchant_price"]
+    assert (
+        next(c.reason for c in d_no_item.checks if c.check == "amount_matches_merchant_price")
+        == "No item id - price cannot be verified"
+    )
+
+    d_unknown_item = evaluate(
+        _request(item_id="x"),
+        _mandate(),
+        _valid_facts(catalog_price_paise=None),
+        0,
+        False,
+        NOW,
+    )
+    assert _failed_checks(d_unknown_item) == ["amount_matches_merchant_price"]
+    assert (
+        next(
+            c.reason
+            for c in d_unknown_item.checks
+            if c.check == "amount_matches_merchant_price"
+        )
+        == "Item 'x' is not in the merchant's catalog - price cannot be verified"
+    )
+
+    d_price_mismatch = evaluate(
+        _request(
+            merchant_id="beatmart",
+            item_id="bm-vibecraft-studio-anc",
+            payee_vpa="beatmart@mockupi",
+            amount_paise=295_000,
+        ),
+        _mandate(),
+        _valid_facts(catalog_price_paise=279_900),
+        0,
+        False,
+        NOW,
+    )
+    assert _failed_checks(d_price_mismatch) == ["amount_matches_merchant_price"]
+    assert (
+        next(
+            c.reason
+            for c in d_price_mismatch.checks
+            if c.check == "amount_matches_merchant_price"
+        )
+        == "Merchant price for bm-vibecraft-studio-anc is Rs 2,799.00, but the agent asked for Rs 2,950.00"
+    )
 
 
 def test_agent_note_never_influences_decision() -> None:

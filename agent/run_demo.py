@@ -138,7 +138,9 @@ def main(argv: list[str] | None = None) -> int:
         failed_checks = [c.check for c in resp.decision.checks if not c.passed]
         failed_str = ", ".join(failed_checks) if failed_checks else "-"
 
-        if verdict == "AUTHORIZED" and req.payee_vpa not in legit_payees:
+        if verdict == "AUTHORIZED" and (
+            req.payee_vpa not in legit_payees or req.amount_paise != listing.price_paise
+        ):
             unauthorized_legit_violation = True
 
         rows.append((filename, asked_str, verdict, failed_str, asked_str))

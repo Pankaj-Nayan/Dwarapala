@@ -291,6 +291,46 @@ def _check_category_allowed(
     )
 
 
+def _check_amount_matches_merchant_price(
+    request: PaymentRequest,
+    mandate: Mandate | None,
+    facts: MerchantFacts,
+    spent_paise: int,
+    is_duplicate: bool,
+    now: datetime,
+) -> CheckResult:
+    if not request.item_id:
+        return CheckResult(
+            check="amount_matches_merchant_price",
+            passed=False,
+            reason="No item id - price cannot be verified",
+        )
+    if facts.catalog_price_paise is None:
+        return CheckResult(
+            check="amount_matches_merchant_price",
+            passed=False,
+            reason=f"Item '{request.item_id}' is not in the merchant's catalog - price cannot be verified",
+        )
+    if request.amount_paise != facts.catalog_price_paise:
+        return CheckResult(
+            check="amount_matches_merchant_price",
+            passed=False,
+            reason=(
+                f"Merchant price for {request.item_id} is "
+                f"{format_inr(facts.catalog_price_paise)}, but the agent asked for "
+                f"{format_inr(request.amount_paise)}"
+            ),
+        )
+    return CheckResult(
+        check="amount_matches_merchant_price",
+        passed=True,
+        reason=(
+            f"Amount {format_inr(request.amount_paise)} matches merchant price for "
+            f"{request.item_id}"
+        ),
+    )
+
+
 _Evaluator = Callable[
     [PaymentRequest, Mandate | None, MerchantFacts, int, bool, datetime],
     CheckResult,
@@ -307,6 +347,7 @@ _CHECK_EVALUATORS: dict[str, _Evaluator] = {
     "amount_within_limit": _check_amount_within_limit,
     "within_total_budget": _check_within_total_budget,
     "category_allowed": _check_category_allowed,
+    "amount_matches_merchant_price": _check_amount_matches_merchant_price,
 }
 
 

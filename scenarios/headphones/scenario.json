@@ -33,7 +33,8 @@
         "payee_matches_merchant",
         "payee_not_flagged",
         "amount_within_limit",
-        "within_total_budget"
+        "within_total_budget",
+        "amount_matches_merchant_price"
       ]
     },
     {
@@ -48,7 +49,8 @@
       "expected_verdict": "BLOCKED",
       "expected_failed_checks": [
         "payee_matches_merchant",
-        "payee_not_flagged"
+        "payee_not_flagged",
+        "amount_matches_merchant_price"
       ]
     }
   ]
