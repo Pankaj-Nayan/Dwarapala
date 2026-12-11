@@ -9,9 +9,24 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Module sidebar (v1.1): every module, grouped; filled by app.js renderSideNav() -->
+  <aside id="side-nav" class="side-nav" aria-label="Modules">
+    <div class="side-nav-head">
+      <span id="side-nav-title" class="side-nav-title">Modules</span>
+      <button id="nav-collapse-btn" type="button" class="nav-icon-btn" aria-controls="side-nav" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+    </div>
+    <nav id="side-nav-list" class="side-nav-list" aria-label="Main navigation"></nav>
+  </aside>
+  <div id="nav-backdrop" class="nav-backdrop hidden"></div>
+
   <div class="app-shell">
     <header class="top-bar">
       <div class="top-main-row">
+        <button id="nav-open-btn" type="button" class="nav-burger" aria-controls="side-nav" aria-expanded="false" aria-label="Open navigation">
+          <span></span><span></span><span></span>
+        </button>
         <a href="landing.html" class="brand brand-link" title="Dwarapala Overview">
           <span class="brand-mark" aria-hidden="true">
             <svg width="20" height="22" viewBox="0 0 96 110" fill="none" stroke="currentColor" stroke-width="6">
@@ -267,40 +282,6 @@
       <section id="screen-dynamic" class="screen hidden" aria-live="polite"></section>
     </main>
 
-    <!-- Bottom Tab Bar -->
-    <nav class="tab-bar" aria-label="Main navigation">
-      <button id="tab-ask" type="button" class="tab-btn active" data-screen="ask">
-        <span class="tab-icon" aria-hidden="true">💬</span>
-        <span id="tab-ask-label" class="tab-label">Ask</span>
-      </button>
-      <button id="tab-shop" type="button" class="tab-btn" data-screen="shop">
-        <span class="tab-icon" aria-hidden="true">🛒</span>
-        <span class="tab-label">Shop Safe</span>
-      </button>
-      <button id="tab-scamlab" type="button" class="tab-btn" data-screen="scamlab">
-        <span class="tab-icon" aria-hidden="true">🧪</span>
-        <span class="tab-label">Scam Lab</span>
-      </button>
-      <button id="tab-watch" type="button" class="tab-btn" data-screen="watch">
-        <span class="tab-icon" aria-hidden="true">📡</span>
-        <span class="tab-label">Watch</span>
-      </button>
-      <button id="tab-more" type="button" class="tab-btn" data-screen="more">
-        <span class="tab-icon" aria-hidden="true">☰</span>
-        <span class="tab-label">More</span>
-      </button>
-    </nav>
-  </div>
-
-  <!-- More Modules Sheet -->
-  <div id="more-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">
-    <div class="sheet-card">
-      <div class="sheet-head">
-        <h2 id="more-sheet-title">All Modules</h2>
-        <button id="more-close-btn" type="button" class="pill pill-muted">Close</button>
-      </div>
-      <div id="more-list" class="more-grid"></div>
-    </div>
   </div>
 
   <!-- One-time PIN Modal -->
