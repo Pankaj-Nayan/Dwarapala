@@ -46,3 +46,7 @@ class UnprotectedWallet:
     def payments(self) -> tuple[UnprotectedPayment, ...]:
         with self._lock:
             return tuple(self._payments)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._payments.clear()
