@@ -1258,6 +1258,11 @@
   }
 
   function renderFeed() {
+    // v1.1: Watch draws the ledger table (web/watch.js); this list is the fallback.
+    if (window.DWARAPALA_WATCH && window.DWARAPALA_WATCH.renderLedger) {
+      window.DWARAPALA_WATCH.renderLedger(state.feedEntries);
+      return;
+    }
     var list = document.getElementById("feed-list");
     clearNode(list);
     if (!state.feedEntries.length) {
@@ -2512,6 +2517,7 @@
 
     state.activeScreen = target;
     state.pendingSubtab = subId;
+    document.body.setAttribute("data-module", target);
     var wantedHash = "#" + target + (subId ? "/" + subId : "");
     if (!skipHash && window.location.hash !== wantedHash) {
       window.location.hash = wantedHash;
