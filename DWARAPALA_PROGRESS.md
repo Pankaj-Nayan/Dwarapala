@@ -1,5 +1,15 @@
 # Progress
 
+## 2026-12-12 — step 1 (Watch UI + real map), branch `cc/v11-watch-ui`
+
+- PR #7 (Phases 4–6 WIP) is on main. Re-checked live on an isolated server: every sub-tab loads without errors; the functional work is in place, the UPI Shield reference layouts are not yet applied outside Watch.
+- Done: Watch Live, Overview (own sub-tab), Large payments and Map rebuilt to the reference layouts; Leaflet vendored with offline SVG fallback. See `docs/IMPLEMENTATION_ROADMAP.md` (v1.1 step 1) and AD-16/AD-17.
+- Tests: 219 passed, 1 skipped.
+- Next: step 2 (Scam Lab Simulate/Patterns, Check Before Pay QR to reference layouts), then steps 3–6.
+
+## Earlier notes (before PR #7 merge)
+
+
 Active branch: `cc/v11-scamlab-check` at HEAD `5de1631` (uncommitted v1.1 work preserved; `v1.0` tag intact; `web/landing/` untouched).
 
 ## Completed in this continuation

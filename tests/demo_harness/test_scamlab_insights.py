@@ -20,3 +20,10 @@ def test_patterns_derive_from_recorded_attacks(client):
     patterns = client.get("/demo/patterns").json()
     assert patterns["decisions"] == 2 and patterns["failed_checks"]
     assert sum(patterns["blocked_trend"].values()) == 2
+
+
+def test_simulator_spreads_over_all_simulated_cities(client):
+    from demo_harness import insights
+    client.post("/demo/simulate", headers=PIN, json={"count": 12, "scenario": "clean"})
+    cities = {e["city"] for e in client.get("/demo/feed").json()["entries"]}
+    assert cities == set(insights.CITIES)
