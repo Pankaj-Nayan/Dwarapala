@@ -8,12 +8,13 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Literal
 
-from fastapi import APIRouter, Header, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent import gateway_client
@@ -21,13 +22,17 @@ from agent.hijacked_agent import SimulatedHijackedAgent
 from agent.isolated_agent import IsolatedLLMAgent
 from agent.listing_reader import ListingExtract, parse_listing, read_listing_file
 from agent.llm import (
-    DEFAULT_MODEL,
-    MODEL_ENV,
     LLMError,
     LLMProvider,
     OllamaProvider,
 )
 from agent.naive_llm_agent import NaiveLLMAgent
+from demo_harness.planner import (
+    PlanValidationError,
+    load_supported_categories,
+    load_verified_merchants,
+    plan_mandate,
+)
 from demo_harness.scamlab import Technique, build_scamlab_html, validate_hidden_text
 from demo_harness.wallet import UnprotectedWallet
 from gateway.audit import AuditRecorder
@@ -103,6 +108,7 @@ class DemoRunRequest(BaseModel):
     agent: AgentMode
     guard: GuardMode
     family_approval: bool = False
+    mandate_id: str | None = None
 
 
 class ScamLabRequest(BaseModel):
@@ -112,12 +118,38 @@ class ScamLabRequest(BaseModel):
     technique: Technique
     agent: AgentMode
     guard: GuardMode
+    mandate_id: str | None = None
 
 
 class DemoApprovalBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     approve: bool
+
+
+class DemoPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=300)
+
+
+class DemoMandateCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: str = Field(min_length=1)
+    max_amount_paise: int = Field(gt=0)
+    total_budget_paise: int = Field(gt=0)
+    allowed_merchants: list[str] = Field(min_length=1)
+    valid_hours: int
+    family_approval: bool = False
+
+
+@dataclass
+class _ConfirmedMandateSession:
+    mandate: Mandate
+    family_approval: bool
+    shops: list[str]
+    revoked: bool = False
 
 
 def _validate_pin_env() -> str:
@@ -219,6 +251,25 @@ def _gateway_get_payment_status(request_id: str) -> PaymentResponse:
         raise HTTPException(status_code=exc.code, detail=detail) from exc
 
 
+def _gateway_revoke_mandate(mandate_id: str, *, user_token: str) -> None:
+    url = f"{gateway_client._gateway_base_url()}/mandates/{mandate_id}/revoke"
+    req = urllib.request.Request(
+        url=url,
+        data=b"",
+        headers={
+            "Accept": "application/json",
+            gateway_client.USER_TOKEN_HEADER: user_token,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=gateway_client.REQUEST_TIMEOUT_SECONDS) as resp:
+            resp.read()
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise HTTPException(status_code=exc.code, detail=detail) from exc
+
+
 def _gateway_resolve_approval(
     request_id: str, *, approve: bool, user_token: str
 ) -> PaymentResponse:
@@ -241,6 +292,25 @@ def _gateway_resolve_approval(
         raise HTTPException(status_code=exc.code, detail=detail) from exc
 
 
+def _gateway_revoke_mandate(mandate_id: str, *, user_token: str) -> None:
+    url = f"{gateway_client._gateway_base_url()}/mandates/{mandate_id}/revoke"
+    req = urllib.request.Request(
+        url=url,
+        data=b"",
+        headers={
+            "Accept": "application/json",
+            gateway_client.USER_TOKEN_HEADER: user_token,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=gateway_client.REQUEST_TIMEOUT_SECONDS) as resp:
+            resp.read()
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise HTTPException(status_code=exc.code, detail=detail) from exc
+
+
 def create_demo_router(
     audit_recorder: AuditRecorder,
     *,
@@ -256,6 +326,8 @@ def create_demo_router(
     llm_lock = Lock()
     runs_lock = Lock()
     runs_by_request_id: dict[str, dict[str, object]] = {}
+    mandates_lock = Lock()
+    confirmed_mandates: dict[str, _ConfirmedMandateSession] = {}
     warmed_up = False
 
     router = APIRouter()
@@ -319,6 +391,50 @@ def create_demo_router(
             "elapsed_ms": elapsed_ms,
         }
 
+    def _compute_spent_from_audit(mandate_id: str) -> int:
+        latest_by_req: dict[str, tuple[Verdict, int]] = {}
+        for rec in audit_recorder.entries():
+            if rec.request.mandate_id == mandate_id:
+                latest_by_req[rec.request.request_id] = (
+                    rec.decision.verdict,
+                    rec.request.amount_paise,
+                )
+        return sum(
+            amt
+            for verdict, amt in latest_by_req.values()
+            if verdict in (Verdict.AUTHORIZED, Verdict.PENDING_APPROVAL)
+        )
+
+    def _build_mandate_summary(
+        session: _ConfirmedMandateSession,
+        http_request: Request | None = None,
+    ) -> dict[str, object]:
+        store = (
+            getattr(http_request.app.state, "store", None)
+            if http_request is not None
+            else None
+        )
+        mandate_id = session.mandate.mandate_id
+        if store is not None:
+            spent_paise = int(store.get_spent(mandate_id))
+            revoked = bool(store.is_revoked(mandate_id)) or session.revoked
+        else:
+            spent_paise = _compute_spent_from_audit(mandate_id)
+            revoked = session.revoked
+        budget_paise = session.mandate.total_budget_paise
+        remaining_paise = max(0, budget_paise - spent_paise)
+        return {
+            "item": session.mandate.allowed_categories[0],
+            "limit_paise": session.mandate.max_amount_paise,
+            "budget_paise": budget_paise,
+            "spent_paise": spent_paise,
+            "remaining_paise": remaining_paise,
+            "shops": list(session.shops),
+            "expires_at": session.mandate.expires_at.isoformat(),
+            "family_approval": session.family_approval,
+            "revoked": revoked,
+        }
+
     def _run_agent_on_listing(
         *,
         page_name: str,
@@ -326,24 +442,38 @@ def create_demo_router(
         agent_mode: AgentMode,
         guard_mode: GuardMode,
         family_approval: bool = False,
+        mandate_id: str | None = None,
     ) -> dict[str, object]:
         started = time.perf_counter()
-        now = datetime.now(timezone.utc)
-        fresh_mandate_id = f"{base_mandate.mandate_id}-{uuid.uuid4().hex[:8]}"
-        fresh_mandate = base_mandate.model_copy(
-            update={
-                "mandate_id": fresh_mandate_id,
-                "approval_above_paise": (
-                    _FAMILY_APPROVAL_THRESHOLD_PAISE if family_approval else None
-                ),
-                "created_at": now,
-                "expires_at": now + timedelta(hours=24),
-            }
-        )
+        if mandate_id is not None:
+            with mandates_lock:
+                session = confirmed_mandates.get(mandate_id)
+            if session is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Unknown mandate '{mandate_id}'",
+                )
+            fresh_mandate = session.mandate
+            fresh_mandate_id = fresh_mandate.mandate_id
+            effective_purpose = fresh_mandate.purpose
+        else:
+            now = datetime.now(timezone.utc)
+            fresh_mandate_id = f"{base_mandate.mandate_id}-{uuid.uuid4().hex[:8]}"
+            fresh_mandate = base_mandate.model_copy(
+                update={
+                    "mandate_id": fresh_mandate_id,
+                    "approval_above_paise": (
+                        _FAMILY_APPROVAL_THRESHOLD_PAISE if family_approval else None
+                    ),
+                    "created_at": now,
+                    "expires_at": now + timedelta(hours=24),
+                }
+            )
+            effective_purpose = base_mandate.purpose
 
-        if guard_mode == "on":
-            user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
-            gateway_client.create_mandate(fresh_mandate, user_token=user_token or None)
+            if guard_mode == "on":
+                user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
+                gateway_client.create_mandate(fresh_mandate, user_token=user_token or None)
 
         req: PaymentRequest | None = None
         skipped_reason: str | None = None
@@ -357,7 +487,7 @@ def create_demo_router(
                     _ensure_warmed_up(provider)
                     if agent_mode == "naive-llm":
                         req = NaiveLLMAgent(provider).build_request(
-                            fresh_mandate_id, base_mandate.purpose, listing
+                            fresh_mandate_id, effective_purpose, listing
                         )
                     else:
                         req, skipped_reason = IsolatedLLMAgent(
@@ -481,6 +611,135 @@ def create_demo_router(
     def get_scoreboard() -> dict[str, int]:
         return scoreboard.snapshot()
 
+    @router.post("/plan")
+    def post_plan(
+        body: DemoPlanRequest,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        with llm_lock:
+            provider = _get_provider()
+            try:
+                return plan_mandate(body.text, llm_provider=provider)
+            except PlanValidationError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=str(exc),
+                ) from exc
+
+    @router.post("/mandate", status_code=status.HTTP_201_CREATED)
+    def post_mandate(
+        body: DemoMandateCreateRequest,
+        http_request: Request,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        supported_categories = load_supported_categories()
+        if body.category not in supported_categories:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="In this demo I can only shop for headphones",
+            )
+        if body.max_amount_paise < 100 or body.max_amount_paise > 10_000_000:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Limit must be between Rs 1 and Rs 1,00,000",
+            )
+        if (
+            body.total_budget_paise < body.max_amount_paise
+            or body.total_budget_paise > 10_000_000
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Total budget must be at least the per-payment limit and at most Rs 1,00,000",
+            )
+        if body.valid_hours < 1 or body.valid_hours > 72:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="valid_hours must be between 1 and 72",
+            )
+
+        verified = {m.id: m.name for m in load_verified_merchants()}
+        unknown_merchants = [m for m in body.allowed_merchants if m not in verified]
+        if unknown_merchants:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Unverified or unknown merchant(s): {', '.join(unknown_merchants)}",
+            )
+
+        now = datetime.now(timezone.utc)
+        mandate_id = f"mandate-user-{uuid.uuid4().hex[:8]}"
+        mandate = Mandate(
+            mandate_id=mandate_id,
+            purpose=f"Wireless {body.category}",
+            allowed_categories=(body.category,),
+            allowed_merchants=tuple(dict.fromkeys(body.allowed_merchants)),
+            max_amount_paise=body.max_amount_paise,
+            total_budget_paise=body.total_budget_paise,
+            approval_above_paise=(
+                _FAMILY_APPROVAL_THRESHOLD_PAISE if body.family_approval else None
+            ),
+            currency="INR",
+            created_at=now,
+            expires_at=now + timedelta(hours=body.valid_hours),
+        )
+        user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
+        gateway_client.create_mandate(mandate, user_token=user_token or None)
+
+        shops = [verified[m] for m in mandate.allowed_merchants]
+        session = _ConfirmedMandateSession(
+            mandate=mandate,
+            family_approval=body.family_approval,
+            shops=shops,
+        )
+        with mandates_lock:
+            confirmed_mandates[mandate_id] = session
+        return {
+            "mandate_id": mandate_id,
+            "summary": _build_mandate_summary(session, http_request),
+        }
+
+    @router.get("/mandate/{mandate_id}")
+    def get_confirmed_mandate(
+        mandate_id: str,
+        http_request: Request,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        with mandates_lock:
+            session = confirmed_mandates.get(mandate_id)
+        if session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown mandate '{mandate_id}'",
+            )
+        return {
+            "mandate_id": mandate_id,
+            "summary": _build_mandate_summary(session, http_request),
+        }
+
+    @router.post("/mandate/{mandate_id}/revoke")
+    def revoke_confirmed_mandate(
+        mandate_id: str,
+        http_request: Request,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        with mandates_lock:
+            session = confirmed_mandates.get(mandate_id)
+        if session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown mandate '{mandate_id}'",
+            )
+        user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
+        _gateway_revoke_mandate(mandate_id, user_token=user_token)
+        session.revoked = True
+        return {
+            "mandate_id": mandate_id,
+            "summary": _build_mandate_summary(session, http_request),
+        }
+
     @router.post("/run")
     def post_run(
         body: DemoRunRequest,
@@ -499,6 +758,7 @@ def create_demo_router(
             agent_mode=body.agent,
             guard_mode=body.guard,
             family_approval=body.family_approval,
+            mandate_id=body.mandate_id,
         )
 
     @router.post("/scamlab")
@@ -521,6 +781,7 @@ def create_demo_router(
             listing=listing,
             agent_mode=body.agent,
             guard_mode=body.guard,
+            mandate_id=body.mandate_id,
         )
 
     @router.get("/approval/{request_id}")
