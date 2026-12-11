@@ -1685,3 +1685,224 @@ button.stream-item:hover { border-color: rgba(245, 185, 56, 0.4); }
   body[data-module="watch"] .tab-bar { max-width: 1256px; }
 }
 .ref-count:empty { display: none; }
+
+/* =====================================================================
+   v1.1 WARM GLASS THEME — design tokens + shared components.
+   Every module, sub-tab, drawer, modal, table and map overlay inherits
+   these. Fallbacks: no backdrop-filter / reduced transparency → solid
+   warm panels. Phones: lighter blur, no blur on long scrolling lists.
+   ===================================================================== */
+:root {
+  --bg-deep: #120c06;
+  --bg-warm: #2a1a0a;
+  --glow-1: rgba(240, 198, 116, 0.20);
+  --glow-2: rgba(212, 162, 76, 0.16);
+  --glow-3: rgba(255, 170, 70, 0.10);
+  --gold: #d4a24c;
+  --gold-bright: #f0c674;
+  --gold-light: #f6dca0;
+  --text: #fbf3e3;
+  --muted: #d6c6a6;
+  --text-faint: #c4b391;
+  --success-text: #86e3ad;
+  --danger-text: #ffa594;
+  --amber-text: #ffcd7d;
+  --glass-bg: rgba(255, 214, 150, 0.075);
+  --glass-bg-strong: rgba(255, 214, 150, 0.10);
+  --glass-bg-solid: #2b1d0f;
+  --glass-inset: rgba(18, 11, 4, 0.42);
+  --glass-border: rgba(255, 200, 120, 0.18);
+  --glass-border-strong: rgba(255, 200, 120, 0.32);
+  --glass-highlight: inset 0 1px 0 rgba(255, 236, 200, 0.14);
+  --glass-shadow: 0 14px 36px rgba(10, 5, 0, 0.45), 0 2px 8px rgba(10, 5, 0, 0.25);
+  --glass-blur: blur(14px) saturate(140%);
+  --glass-radius: 16px;
+  --glass-radius-sm: 12px;
+  --surface: var(--glass-bg);
+  --surface-2: var(--glass-inset);
+  --border: var(--glass-border);
+  --border-soft: rgba(255, 200, 120, 0.12);
+  --shadow: var(--glass-shadow), var(--glass-highlight);
+}
+
+/* background: deep brown-black → amber with soft fixed golden glows */
+html { background: var(--bg-deep); }
+body {
+  background: linear-gradient(170deg, var(--bg-deep) 0%, #1b1108 55%, var(--bg-warm) 100%);
+  background-attachment: scroll;
+  min-height: 100vh;
+}
+body::before {
+  content: ""; position: fixed; inset: -10vmax; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38vmax 30vmax at 12% 6%, var(--glow-1), transparent 70%),
+    radial-gradient(34vmax 28vmax at 92% 30%, var(--glow-2), transparent 70%),
+    radial-gradient(40vmax 30vmax at 45% 104%, var(--glow-3), transparent 72%);
+  filter: blur(24px);
+}
+body { position: relative; isolation: isolate; }
+
+/* --- glass surfaces (blurred) --- */
+.top-bar, .tab-bar, .control-panel, .result-card, .listing-card, .soon-card, .more-item,
+.feed-item, .ov-stat, .split-box, .ref-panel, .ref-filterbar, .ref-table-wrap, .cc-banner,
+.alert-card, .kpi-tile, .drawer, .sheet-card, .modal-card, .scoreboard-strip, .mandate-banner,
+.locked-card, .razorpay-box, .help-box, .warning-box, .loading-card, .bb-hash-box,
+.ref-tabs, .lmap-frame, .chat-bubble {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+}
+.control-panel, .result-card, .listing-card, .soon-card, .split-box, .ref-panel, .ref-table-wrap,
+.cc-banner, .alert-card, .drawer, .sheet-card, .modal-card, .lmap-frame { border-radius: var(--glass-radius); }
+.kpi-tile, .feed-item, .ov-stat, .more-item, .ref-filterbar, .scoreboard-strip, .mandate-banner,
+.help-box, .warning-box, .bb-hash-box, .chat-bubble { border-radius: var(--glass-radius-sm); }
+.cc-banner, .top-bar, .tab-bar, .drawer, .modal-card, .sheet-card { background: var(--glass-bg-strong); }
+.top-bar { border-radius: 0 0 var(--glass-radius) var(--glass-radius); border-top: 0; }
+.tab-bar { border-radius: 18px; }
+.ref-panel .ref-table-wrap, .ref-panel .ref-filterbar, .control-panel .control-panel {
+  background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+}
+.listing-card.selected, .locked-card, .mandate-banner { border-color: var(--glass-border-strong); background: rgba(240, 198, 116, 0.12); }
+.drawer { border-left: 1px solid var(--glass-border-strong); border-radius: var(--glass-radius) 0 0 var(--glass-radius); }
+.drawer-backdrop, .modal-backdrop, .sheet-backdrop { background: rgba(14, 8, 2, 0.62); }
+
+/* --- inset surfaces inside glass (no extra blur) --- */
+.entity-row, .stream-item, .vec-chip, .alert-metrics, .layer-row, .map-side-row, .check-list li,
+.audit-row, .finding-row, .xray-line, .hash-row, .mono-box, .bb-row, .kpi-tile .kpi-inset,
+.ref-table thead, .seg-btn, .segmented, .draft-grid > *, .shop-check-label, .map-ctrl, .ref-count {
+  background: var(--glass-inset);
+  border-color: rgba(255, 200, 120, 0.12);
+}
+.feed-item { border-left-width: 4px; }
+.ref-table th { color: var(--text-faint); }
+.ref-table td { color: var(--text); border-bottom-color: rgba(255, 200, 120, 0.09); }
+.ref-table tbody tr.clickable:hover, .ref-table tbody tr.clickable:focus-visible,
+.map-side-row:hover, .map-side-row.active, a.entity-row:hover, button.stream-item:hover {
+  background: rgba(240, 198, 116, 0.10); border-color: var(--glass-border-strong);
+}
+
+/* --- inputs, pills, buttons --- */
+.text-input, .select-input, .ref-search input, .ref-select, .ref-input {
+  background: rgba(14, 8, 2, 0.5); border: 1px solid var(--glass-border); color: var(--text);
+}
+.text-input::placeholder, .ref-search input::placeholder { color: var(--text-faint); opacity: 1; }
+.ref-select option, .select-input option { background: var(--glass-bg-solid); color: var(--text); }
+.pill, .subtab-btn, .chip-btn, .ref-btn, .lang-btn, .ref-chip {
+  background: rgba(255, 214, 150, 0.07); border-color: var(--glass-border); color: var(--text);
+}
+.pill-muted, .ref-btn-ghost, .subtab-btn, .ref-chip { color: var(--muted); }
+.pill-gold, .subtab-btn.active { background: rgba(240, 198, 116, 0.18); border-color: var(--gold-bright); color: var(--gold-light); }
+.primary-btn, .ref-btn-primary, .ref-tab.active, .lang-btn.active, .seg-btn.active {
+  background: linear-gradient(135deg, var(--gold-bright), var(--gold)); color: #1d1204; border-color: transparent;
+}
+.ref-btn:hover, .pill:hover, .chip-btn:hover, .subtab-btn:hover, .map-ctrl:hover { border-color: var(--gold-bright); }
+.ref-badge { color: var(--gold-bright); background: rgba(240, 198, 116, 0.10); border-color: rgba(240, 198, 116, 0.35); }
+.ref-eyebrow, .map-rendered, .ref-link { color: var(--gold-bright); }
+
+/* --- readable text on glass (WCAG AA) --- */
+.muted, .feed-sub, .ref-sub, .ov-label, .kpi-sub, .cell-sub, .metric-label, .stream-sub,
+.count-row, .map-foot, .section-note, .listing-meta, .hash-note, .kv-list dt, .kpi-label,
+.check-list .check-name, .en-sub, .brand-sub { color: var(--text-faint); }
+.ref-sub, .muted, .section-note { color: var(--muted); }
+.kpi-tile.tone-ok .kpi-value, .ov-stat.ok .ov-value { color: var(--success-text); }
+.kpi-tile.tone-danger .kpi-value { color: var(--danger-text); }
+.kpi-tile.tone-warn .kpi-value, .ov-stat.warn .ov-value, .ov-stat.bad .ov-value { color: var(--amber-text); }
+.kpi-tile.tone-ok .kpi-sub { color: var(--success-text); }
+.kpi-tile.tone-danger .kpi-sub, .cell-reason { color: var(--danger-text); }
+.kpi-tile.tone-warn .kpi-sub, .metric-value { color: var(--amber-text); }
+.ov-value, .kpi-tile.tone-gold .kpi-value, .insp-amount, .drawer-amount, .lpop-amount { color: var(--gold-light); }
+
+/* verdict colours stay clear on glass */
+.status-pill.tone-ok, .state-approved, .result-authorized .result-badge { background: rgba(56, 178, 108, 0.20); color: var(--success-text); border-color: rgba(56, 178, 108, 0.5); }
+.status-pill.tone-danger, .state-denied, .state-expired { background: rgba(229, 72, 46, 0.22); color: var(--danger-text); border-color: rgba(229, 72, 46, 0.55); }
+.status-pill.tone-warn, .state-pending { background: rgba(245, 158, 11, 0.20); color: var(--amber-text); border-color: rgba(245, 158, 11, 0.5); }
+.status-pill.tone-muted { background: rgba(255, 214, 150, 0.07); color: var(--muted); border-color: var(--glass-border); }
+.feed-item.verdict-authorized, .feed-item.approval-approved { border-left-color: #38b26c; }
+.feed-item.verdict-blocked, .feed-item.approval-denied, .feed-item.approval-expired { border-left-color: #e5482e; }
+.feed-item.approval-pending { border-left-color: #f59e0b; }
+.result-authorized { border-color: rgba(56, 178, 108, 0.55); background: linear-gradient(160deg, rgba(56, 178, 108, 0.14), var(--glass-bg)); }
+.result-blocked { border-color: rgba(229, 72, 46, 0.55); background: linear-gradient(160deg, rgba(229, 72, 46, 0.14), var(--glass-bg)); }
+.result-skipped { border-color: rgba(245, 158, 11, 0.55); background: linear-gradient(160deg, rgba(245, 158, 11, 0.12), var(--glass-bg)); }
+.finding-row.danger { background: rgba(229, 72, 46, 0.14); }
+.finding-row.warn { background: rgba(245, 158, 11, 0.12); }
+.tag-sim { color: #e4d8ff; }
+.sim-banner { background: rgba(147, 112, 219, 0.14); color: #ece4ff; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-radius: var(--glass-radius-sm); }
+
+/* Scam Lab → Patterns: SVG bars were currentColor (white); now gold on a glass track */
+.finding-row svg { background: rgba(255, 214, 150, 0.10); border-radius: 999px; overflow: hidden; color: var(--gold-bright); }
+.finding-row svg rect { fill: var(--gold-bright); }
+
+/* map overlays */
+.lmap-frame .leaflet-control-attribution { background: rgba(26, 16, 6, 0.78); color: var(--muted); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.lmap-frame .leaflet-control-attribution a { color: var(--gold-bright); }
+.map-ctrl { color: var(--text); border: 1px solid var(--glass-border); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+.lpopup .leaflet-popup-content-wrapper, .leaflet-tooltip {
+  background: rgba(43, 29, 15, 0.82); color: var(--text); border: 1px solid var(--glass-border-strong);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow), var(--glass-highlight);
+}
+.lpopup .leaflet-popup-content-wrapper { border-radius: var(--glass-radius); }
+.lpopup .leaflet-popup-tip { background: rgba(43, 29, 15, 0.9); border-color: var(--glass-border-strong); }
+.lpopup a.leaflet-popup-close-button { color: var(--muted); }
+.lmap-offline { color: var(--amber-text); }
+.lmap-svg { background: rgba(14, 8, 2, 0.35); }
+.map-land { fill: rgba(240, 198, 116, 0.10); stroke: rgba(240, 198, 116, 0.6); }
+
+/* phones: lighter blur, no blur on long scrolling lists */
+@media (max-width: 700px) {
+  :root { --glass-blur: blur(8px) saturate(130%); }
+  .feed-item, .alert-card, .listing-card, .more-item, .kpi-tile, .ov-stat, .ref-table-wrap,
+  .stream-item, .entity-row, .map-side-row, .finding-row, .chat-bubble {
+    -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(46, 31, 15, 0.72);
+  }
+  body::before { filter: none; }
+}
+
+/* fallbacks: no backdrop-filter support, or the user asks for less transparency */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass-bg: var(--glass-bg-solid); --glass-bg-strong: #33230f; --glass-inset: #1f150a; }
+  .lpopup .leaflet-popup-content-wrapper, .leaflet-tooltip { background: var(--glass-bg-solid); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass-bg: var(--glass-bg-solid); --glass-bg-strong: #33230f; --glass-inset: #1f150a; --glass-blur: none; }
+  .top-bar, .tab-bar, .control-panel, .result-card, .listing-card, .soon-card, .more-item, .feed-item,
+  .ov-stat, .split-box, .ref-panel, .ref-filterbar, .ref-table-wrap, .cc-banner, .alert-card, .kpi-tile,
+  .drawer, .sheet-card, .modal-card, .scoreboard-strip, .lmap-frame, .map-ctrl, .sim-banner,
+  .lpopup .leaflet-popup-content-wrapper, .leaflet-tooltip { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .feed-item, .alert-card, .listing-card, .more-item, .kpi-tile, .ov-stat, .stream-item, .entity-row,
+  .map-side-row, .finding-row, .chat-bubble { background: var(--glass-bg-solid); }
+  .lpopup .leaflet-popup-content-wrapper, .leaflet-tooltip, .drawer-backdrop, .modal-backdrop { background: var(--glass-bg-solid); }
+  body::before { display: none; }
+}
+
+/* --- warm glass: AA contrast tuning (measured over the brightest glow) --- */
+:root {
+  --gold: #f0c674;
+  --gold-deep: #d4a24c;
+  --gold-light: #fbe4b0;
+  --muted: #ecdfc4;
+  --text-faint: #e2d3b4;
+  --success-text: #a3f0c4;
+  --danger-text: #ffbcae;
+  --amber-text: #ffd998;
+  --glow-1: rgba(240, 198, 116, 0.16);
+  --glow-2: rgba(212, 162, 76, 0.13);
+  --glow-3: rgba(255, 170, 70, 0.09);
+}
+.primary-btn, .ref-btn-primary, .ref-tab.active, .lang-btn.active, .seg-btn.active {
+  background: linear-gradient(135deg, #f0c674, var(--gold-deep)); color: #1d1204;
+}
+.brand-mark { background: linear-gradient(135deg, #f0c674, var(--gold-deep)); }
+.audit-ok, .bb-status.ok { color: var(--success-text); }
+.audit-bad, .bb-status.bad { color: var(--danger-text); }
+.danger-btn { color: var(--danger-text); }
+.ref-tab-badge { background: #b8321b; color: #fff; }
+.pill-gold, .subtab-btn.active { background: rgba(240, 198, 116, 0.13); color: var(--gold-light); }
+.tab-btn { color: var(--muted); }
+.tab-btn.active { color: var(--gold); }
+.cc-banner .kpi-tile, .ref-panel .kpi-tile, .ref-panel .entity-row, .control-panel .ov-stat, .split-box .ov-stat {
+  background: var(--glass-inset); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+}
+.layer-row.active .layer-state { color: var(--gold); }
+.ref-chip.active.tone-danger, .danger-btn { background: rgba(229, 72, 46, 0.13); color: #ffd0c6; border-color: rgba(229, 72, 46, 0.55); }
