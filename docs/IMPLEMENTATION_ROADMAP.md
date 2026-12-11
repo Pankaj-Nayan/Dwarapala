@@ -108,3 +108,11 @@ These are **not** core deliverables. Each must plug in from the outside, and the
 - No phase begins without explicit approval.
 - Later-stage features are not started before Checkpoint 2 deliverables are complete.
 - Any change to scope or checkpoints is recorded in [DECISIONS.md](DECISIONS.md).
+
+---
+
+## Finishing phases (cc/* branches)
+
+| Phase | Added | Tests |
+|---|---|---|
+| F0 Orientation | `CLAUDE.md` at the repo root: architecture, ground rules, how to run, phase plan. | 109 passed, 1 skipped (live Ollama) |
