@@ -63,7 +63,9 @@ Every check runs on every request; all failures are reported. Any error blocks (
 ## 5. Run it (Windows PowerShell)
 
 ### Prerequisites
-- Python 3.11+
+- Windows 10/11 with PowerShell (the commands below are PowerShell).
+- **Python 3.14** (64-bit). This is the version the test suite is run on. Older versions are not tested; the code needs at least 3.10 syntax.
+- Git.
 - [Ollama](https://ollama.com) for the LLM agents, the Granite planner and the Guardian layer of the Shield (everything else works without it):
   ```powershell
   ollama pull granite4.2:3b
@@ -74,10 +76,12 @@ Every check runs on every request; all failures are reported. Any error blocks (
 ```powershell
 git clone https://github.com/Pankaj-Nayan/Dwarapala.git
 cd Dwarapala
-python -m venv .venv
+py -3.14 -m venv .venv                 # or: python -m venv .venv
 Set-ExecutionPolicy -Scope Process Bypass
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+Copy-Item .env.example .env            # then fill in the four required values
 ```
 
 ### Secrets (environment variables only, never commit them)
@@ -100,7 +104,12 @@ python -c "import secrets;print(secrets.token_hex(32))"
 | `RAZORPAY_KEY_ID` (`rzp_test_` only), `RAZORPAY_KEY_SECRET` | no | Razorpay Test Mode checkout |
 | `RAZORPAY_WEBHOOK_SECRET` | no | Test Mode webhook signing secret, separate from the API key secret |
 | `DWARAPALA_GRANITE_SPEECH_CLI` | no | Installed IBM `granite-speech` executable or absolute path |
-| `GATEWAY_URL` | no | where agents reach the gateway (default `http://127.0.0.1:8001`) |
+| `GATEWAY_URL` | no | where agents and the demo harness reach the gateway (default `http://127.0.0.1:8001`); must match the server port |
+| `DWARAPALA_DATA_DIR` | no | SQLite folder for admin data, the Black Box and the Razorpay journal (default `data/`, git-ignored) |
+| `OLLAMA_URL` | no | Ollama endpoint (default `http://127.0.0.1:11434`) |
+| `SENTRA_IMAP_USER`, `SENTRA_IMAP_PASS`, `SENTRA_IMAP_HOST` | no | server-held mailbox for the inbox scan; used only when the form leaves email and password empty, and only against `SENTRA_IMAP_HOST` |
+
+No OpenAI or other hosted-LLM API key is used. All models run locally through Ollama.
 
 ### Start the server (Terminal 1)
 
@@ -112,17 +121,27 @@ From the repository root in PowerShell, CMD or the IntelliJ terminal:
 .venv\Scripts\python.exe demo_server.py
 ```
 
-From any directory in PowerShell or CMD:
+From any directory, give full paths to your clone:
 
 ```text
-C:\T\Dwarapala\.venv\Scripts\python.exe C:\T\Dwarapala\demo_server.py
+<clone>\.venv\Scripts\python.exe <clone>\demo_server.py
 ```
 
-The existing factory command still works from the repository root. Use `GATEWAY_URL` to match a custom port.
+The factory command also works from the repository root. On another port, set `GATEWAY_URL` to match (for example `http://127.0.0.1:8011`).
 
 ```powershell
 .venv\Scripts\python.exe -m uvicorn demo_server:create_demo_app --factory --port 8001
 ```
+
+### Frontend
+
+There is no separate frontend build or server. The backend serves the web app as static files:
+
+- `http://127.0.0.1:8001/` redirects to the landing page, `/app/landing.html`.
+- `http://127.0.0.1:8001/app/` is the phone web app. Enter the demo PIN when asked.
+- `http://127.0.0.1:8001/app/?mock=1` previews every module with built-in sample data and no backend calls.
+
+The source is plain HTML, CSS and JavaScript in `web/`, with no npm step. Fonts and Leaflet are vendored in `web/vendor/`. The only external script is Razorpay `checkout.js`, loaded when a Test Mode checkout opens.
 
 ### Razorpay Test Mode and family approval
 
@@ -170,6 +189,21 @@ Smoke test without Claude: `python scripts/mcp_smoke.py --base http://127.0.0.1:
 ```powershell
 python -m pytest -q                 # $env:RUN_OLLAMA_TESTS = "1" adds the live Ollama test
 ```
+The suite needs no secrets, network access, Ollama, Telegram or Razorpay. Tests set their own throwaway values and fake the external services.
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Server exits at startup naming `DWARAPALA_AUTH_SECRET`, `DWARAPALA_USER_TOKEN`, `DWARAPALA_ADMIN_TOKEN` or `DWARAPALA_DEMO_PIN` | A required value is missing, too short, or reused. Fill `.env` with three *different* 64-hex secrets and a 4-8 digit PIN. |
+| `RAZORPAY_KEY_ID must start with 'rzp_test_'` | Only Test Mode keys are accepted. Remove the live key. |
+| Every run answers `502 ... Nothing was paid` | The demo harness cannot reach the gateway at `GATEWAY_URL`, or reached a *different* server. Make `GATEWAY_URL` match the port you started on. |
+| `Activate.ps1 cannot be loaded` | Run `Set-ExecutionPolicy -Scope Process Bypass` in that terminal first. |
+| Address already in use on port 8001 | Another server is running. Stop it, or use another port and set `GATEWAY_URL` to match. |
+| `Granite is warming up, try Scripted` | Ollama is not running, or the model is not pulled. Run `ollama pull granite4.2:3b`, or use the Scripted agent. |
+| Microphone button reports Granite Speech unavailable | `DWARAPALA_GRANITE_SPEECH_CLI` is unset, or `llama-cli` is not on `PATH`. Typed input still works. |
+| Telegram approvals never arrive | The guardian must open a private chat with the bot first. `TELEGRAM_GUARDIAN_CHAT_ID` must be the numeric user ID. Remove any Bot API webhook, and run only one polling instance. |
+| Razorpay shows `Not configured` | Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. The webhook also needs `RAZORPAY_WEBHOOK_SECRET` and a public HTTPS URL. |
 
 ## 6. URLs
 
@@ -183,13 +217,29 @@ python -m pytest -q                 # $env:RUN_OLLAMA_TESTS = "1" adds the live 
 | `/demo/capabilities` | which app modules are live |
 | `/mcp` | Agent Door (MCP Streamable HTTP) |
 
+### API overview
+
+Interactive docs for every route are at `/docs` while the server runs. The `/demo/*` contract is in [docs/UI_CONTRACT.md](docs/UI_CONTRACT.md).
+
+| Prefix | Who calls it | Auth |
+|---|---|---|
+| `POST /payment-requests`, `GET /payment-requests/{id}` | agents | none: the gateway decides. Razorpay Test Mode mandates also need the user token |
+| `POST /mandates`, `POST /mandates/{id}/revoke`, `POST /approvals/{id}` | the user | `X-Dwarapala-User-Token` |
+| `GET /audit`, `GET /audit/verify` | anyone | read-only |
+| `/demo/*` | the web app | `X-Demo-Pin` on every state-changing call |
+| `/admin/*` | admin mode | admin token, plus the PIN where noted |
+| `/razorpay/*` | Test Mode checkout | `X-Demo-Pin`; `/razorpay/webhook` uses Razorpay's signature |
+| `/sentra/*` | inbox scan, taint check, 10-second undo | `X-Demo-Pin` |
+| `/mcp` | MCP agents | localhost only; agent-side tools, never the user token |
+
 ## 7. Honest limits
 
 - Payments are simulated; Razorpay is test mode only. No real UPI.
 - The ML-DSA-65 signatures use `dilithium-py`, an **educational** pure-Python implementation (not constant-time, not audited). Production would use liboqs or an HSM.
 - Granite Guardian is trained on English; Kannada is translated by Granite 4.2 first, so the Shield depends on translation quality. The Shield is advisory and never decides a payment.
 - Scam phone numbers and flagged UPI IDs are sample data for the demo.
-- Gateway state is in memory; restarting clears mandates, spend and the Black Box. Admin cases, feedback, check evidence, QR history, settings and overlays persist in standard-library SQLite under DWARAPALA_DATA_DIR (default data/).
+- Mandates, spend and pending family approvals are in memory; a restart needs a new mandate. The Black Box, used request IDs (replay protection), the Razorpay journal, admin cases, feedback, check evidence, QR history, settings and overlays persist in standard-library SQLite under `DWARAPALA_DATA_DIR` (default `data/`).
+- Run one server process. The per-mandate lock and in-memory state are not shared across workers.
 
 ## Backend administration
 
