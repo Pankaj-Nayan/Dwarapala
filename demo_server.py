@@ -17,8 +17,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 import hmac
@@ -30,6 +30,7 @@ from admin.trusted import build as build_trusted
 from admin.health import Health, Monitor
 from admin import thresholds
 from demo_harness.check import evaluate_check
+from agent import gateway_client
 from agent.llm import LLMProvider
 from demo_harness import create_demo_router
 from demo_harness.router import _validate_pin_env
@@ -177,6 +178,14 @@ def create_demo_app(
             request_id, approve=approve, guardian=True
         )
     )
+
+    @app.exception_handler(gateway_client.GatewayClientError)
+    async def _gateway_unreachable(_request: Request, _exc: Exception) -> JSONResponse:
+        # Fail closed and say so: no gateway decision means nothing was authorized or paid.
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "The Dwarapala gateway could not be reached or refused the call. Nothing was paid."},
+        )
 
     @app.get("/", include_in_schema=False)
     def root_redirect() -> RedirectResponse:

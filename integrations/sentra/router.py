@@ -92,8 +92,15 @@ def create_sentra_router(hold_buffer: HoldBuffer | None = None) -> APIRouter:
         x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
     ) -> dict[str, object]:
         _verify_pin(x_demo_pin)
-        email_addr = body.email.strip() or os.environ.get("SENTRA_IMAP_USER", "").strip()
-        app_pass = body.app_password.strip() or os.environ.get("SENTRA_IMAP_PASS", "").strip()
+        email_addr = body.email.strip()
+        app_pass = body.app_password.strip()
+        imap_host = body.imap_host.strip()
+        if not email_addr and not app_pass:
+            # Server-held credentials are only ever sent to the server-chosen host,
+            # never to a host named by the caller.
+            email_addr = os.environ.get("SENTRA_IMAP_USER", "").strip()
+            app_pass = os.environ.get("SENTRA_IMAP_PASS", "").strip()
+            imap_host = os.environ.get("SENTRA_IMAP_HOST", "").strip() or "imap.gmail.com"
         if not email_addr or not app_pass:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -103,7 +110,7 @@ def create_sentra_router(hold_buffer: HoldBuffer | None = None) -> APIRouter:
             emails = fetch_and_scan_inbox(
                 email_address=email_addr,
                 app_password=app_pass,
-                imap_host=body.imap_host.strip(),
+                imap_host=imap_host,
                 limit=body.limit,
             )
         except ImapAuthError as exc:

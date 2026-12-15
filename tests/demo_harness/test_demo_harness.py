@@ -391,7 +391,7 @@ def test_ollama_down_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
         json={"page": "soundzone_clean.html", "agent": "naive-llm", "guard": "on"},
     )
     assert resp.status_code == 503
-    assert resp.json() == {"detail": "Granite is not ready"}
+    assert resp.json() == {"detail": "Granite is warming up, try Scripted"}
 
 
 def test_feed_after_paging_and_blackbox_tamper(

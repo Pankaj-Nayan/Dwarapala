@@ -19,6 +19,8 @@ On startup, `web/app.js` determines which modules are live:
 
 ## 2. Current Live Endpoints
 
+Any `/demo/*` call that needs the gateway returns `502` with `{"detail": "The Dwarapala gateway could not be reached or refused the call. Nothing was paid."}` when the gateway is unreachable or rejects the server's own credentials. Internal gateway errors are not echoed. Nothing is authorized in that case.
+
 ### `GET /demo/pages`
 Returns the 13 headphone scenario pages (`[{page, title, merchant, price_paise, kind, attack_hint, attack_id, attack_name}]`).
 

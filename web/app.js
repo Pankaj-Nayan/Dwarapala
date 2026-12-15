@@ -182,10 +182,20 @@
       throw new Error("UNAUTHORIZED");
     }
     if (response.status === 503) {
-      if (path.indexOf("/razorpay/") === 0) {
-        throw new Error("Razorpay test mode not configured");
+      var unavailable = null;
+      try {
+        unavailable = await response.json();
+      } catch (_ignored) {
+        unavailable = null;
       }
-      throw new Error("Granite is warming up, try Scripted");
+      var fallback = path.indexOf("/razorpay/") === 0
+        ? "Razorpay test mode not configured"
+        : "Granite is warming up, try Scripted";
+      var unavailableErr = new Error(
+        unavailable && typeof unavailable.detail === "string" ? unavailable.detail : fallback
+      );
+      unavailableErr.status = 503;
+      throw unavailableErr;
     }
 
     var data = null;

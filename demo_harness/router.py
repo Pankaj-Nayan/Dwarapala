@@ -960,7 +960,7 @@ def create_demo_router(
                 except LLMError as exc:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        detail="Granite is not ready",
+                        detail="Granite is warming up, try Scripted",
                     ) from exc
 
         if req is None:
