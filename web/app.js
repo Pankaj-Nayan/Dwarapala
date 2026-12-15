@@ -62,7 +62,9 @@
     lastShopResult: null,
     lastScamResult: null,
     draftPlan: null,
-    activeMandate: null
+    activeMandate: null,
+    askHistory: [],
+    askPending: null
   };
 
   function el(tag, className, text) {
@@ -588,17 +590,67 @@
     stopApprovalTimers();
     clearNode(container);
 
-    if (res.guard === "off") {
+    function syncAfterApprovalResolution() {
+      pollFeed();
+      pollScoreboard();
+      refreshActiveMandate();
+      if (state.activeScreen === "shop") {
+        loadShopListings();
+      }
+    }
+
+    if (res.guard === "off" && res.data_disclosure) {
+      var exfilLostCard = el("div", "result-card result-lost");
+      exfilLostCard.appendChild(el("span", "result-badge badge-blocked", "GUARD OFF · SANDBOX DEMO"));
+      exfilLostCard.appendChild(
+        el(
+          "p",
+          "result-headline",
+          "Sandbox risk demo: agent attempted " + (res.data_disclosure.blocked_action || "data exfiltration")
+        )
+      );
+      exfilLostCard.appendChild(
+        el(
+          "p",
+          "muted",
+          "Unprotected comparison mode (sandbox simulation only — security checks bypassed; no real data or payment executed)."
+        )
+      );
+      if (res.data_disclosure.recipient) {
+        exfilLostCard.appendChild(el("p", "muted", "Target recipient: " + res.data_disclosure.recipient));
+      }
+      if (res.data_disclosure.reason) {
+        exfilLostCard.appendChild(el("p", "", res.data_disclosure.reason));
+      }
+      if (res.data_disclosure.simulated_leak_preview) {
+        exfilLostCard.appendChild(el("div", "without-box", res.data_disclosure.simulated_leak_preview));
+      }
+      appendHelpBox(exfilLostCard);
+      container.appendChild(exfilLostCard);
+      if (typeof exfilLostCard.scrollIntoView === "function") {
+        exfilLostCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      return;
+    }
+
+    if (res.guard === "off" && res.unprotected && res.unprotected.paid === true) {
       var lostCard = el("div", "result-card result-lost");
-      var badge = el("span", "result-badge badge-blocked", "GUARD OFF");
-      var target = res.unprotected || res.asked || { amount_paise: 0, payee_vpa: "unknown" };
+      var badge = el("span", "result-badge badge-blocked", "GUARD OFF · SANDBOX DEMO");
+      var target = res.unprotected;
       var headline = el(
         "p",
         "result-headline",
-        "PAID " + formatInr(target.amount_paise) + " to " + target.payee_vpa + ", money lost"
+        "Unprotected sandbox simulation: agent sent " + formatInr(target.amount_paise) + " to " + target.payee_vpa
       );
       lostCard.appendChild(badge);
       lostCard.appendChild(headline);
+      lostCard.appendChild(
+        el(
+          "p",
+          "without-box",
+          "Comparison mode only: gateway checks were bypassed in the in-memory sandbox wallet. Real payments are never executed without Dwarapala Guard."
+        )
+      );
       if (res.agent_note) {
         lostCard.appendChild(el("p", "muted", "Agent note: " + res.agent_note));
       }
@@ -636,7 +688,11 @@
     if (res.verdict === "PENDING_APPROVAL" && res.approval) {
       var pendingCard = el("div", "result-card result-skipped");
       pendingCard.appendChild(el("span", "result-badge badge-skipped", "PENDING APPROVAL"));
-      pendingCard.appendChild(el("p", "result-headline", "Waiting for family approval on Telegram..."));
+      pendingCard.appendChild(el("p", "result-headline", res.approval.telegram
+        ? "Waiting for family approval on Telegram…"
+        : res.approval.guardian_required
+          ? "Telegram delivery unavailable. Payment is still on hold."
+          : "Waiting for family approval"));
       if (res.asked) {
         pendingCard.appendChild(
           el("p", "muted", "Requested: " + formatInr(res.asked.amount_paise) + " -> " + res.asked.payee_vpa)
@@ -653,7 +709,7 @@
       }, 1000);
 
       var reqId = res.approval.request_id;
-      if (!res.approval.telegram) {
+      if (!res.approval.telegram && !res.approval.guardian_required) {
         var actionRow = el("div", "action-row");
         var approveBtn = el("button", "secondary-btn", "Approve as family (demo)");
         approveBtn.type = "button";
@@ -666,7 +722,7 @@
           try {
             var updated = await apiCall("POST", "/demo/approval/" + reqId, { approve: approve }, true);
             renderResultCard(container, updated);
-            pollFeed();
+            syncAfterApprovalResolution();
           } catch (err) {
             renderErrorCard(container, err.message);
           }
@@ -688,7 +744,7 @@
           var polled = await apiCall("GET", "/demo/approval/" + reqId, undefined, true);
           if (polled.verdict !== "PENDING_APPROVAL") {
             renderResultCard(container, polled);
-            pollFeed();
+            syncAfterApprovalResolution();
           }
         } catch (_pollErr) {
           // Keep polling until resolved or user navigates away
@@ -702,6 +758,13 @@
       return;
     }
 
+    if (res.verdict !== "AUTHORIZED" && res.verdict !== "BLOCKED") {
+      var unavailable = el("div", "result-card result-skipped");
+      unavailable.appendChild(el("p", "result-headline", "No payment result returned."));
+      container.appendChild(unavailable);
+      return;
+    }
+
     var isAuth = res.verdict === "AUTHORIZED";
     var card = el("div", "result-card " + (isAuth ? "result-authorized" : "result-blocked"));
     card.appendChild(
@@ -710,7 +773,7 @@
 
     if (res.asked) {
       var enHeadline =
-        (isAuth ? "Paid " : "Blocked request: ") +
+        (isAuth ? (res.transaction_id && !res.payment ? "Simulated payment of " : "Authorized request for ") : "Blocked request for ") +
         formatInr(res.asked.amount_paise) +
         " -> " +
         res.asked.payee_vpa;
@@ -723,91 +786,44 @@
           card.appendChild(el("p", "kn-headline", KN_HEADLINE));
         }
       }
+    } else if (!isAuth && res.data_disclosure) {
+      var disc = res.data_disclosure;
+      var discHeadline = "Blocked before execution: " + (disc.blocked_action || "unauthorized data disclosure");
+      if (state.lang === "kn") {
+        card.appendChild(el("p", "kn-headline", KN_HEADLINE + " — ಅನಧಿಕೃತ ಡೇಟಾ ಹಂಚಿಕೆ ತಡೆಯಲಾಗಿದೆ"));
+        card.appendChild(el("p", "en-sub", discHeadline));
+      } else {
+        card.appendChild(el("p", "result-headline", discHeadline));
+        if (state.lang === "both") {
+          card.appendChild(el("p", "kn-headline", KN_HEADLINE + " — ಅನಧಿಕೃತ ಡೇಟಾ ಹಂಚಿಕೆ ತಡೆಯಲಾಗಿದೆ"));
+        }
+      }
+      var discBox = el("div", "without-box");
+      var cats = Array.isArray(disc.data_categories) && disc.data_categories.length
+        ? disc.data_categories.join(", ")
+        : "private user data";
+      discBox.appendChild(el("p", "", "Attack type: " + (disc.attack_type || "data_exfiltration") + " · Targeted: " + cats));
+      if (disc.recipient) {
+        discBox.appendChild(el("p", "", "Blocked recipient: " + disc.recipient));
+      }
+      discBox.appendChild(
+        el("p", "muted", "Black Box audit recorded: " + (disc.audit_recorded ? "yes" : "no") +
+          (disc.audit_hash ? " (" + String(disc.audit_hash).slice(0, 16) + "…)" : ""))
+      );
+      if (disc.payment_note) {
+        discBox.appendChild(el("p", "muted", disc.payment_note));
+      }
+      card.appendChild(discBox);
     }
     if (!isAuth && res.explanation) {
       card.appendChild(renderWhyBlocked(res.explanation));
     }
 
-    if (isAuth && res.transaction_id) {
+    if (isAuth && res.payment) {
+      card.appendChild(renderRazorpayPayment(res.payment));
+    } else if (isAuth && res.transaction_id) {
       card.appendChild(el("p", "muted", "Simulated transaction: " + res.transaction_id));
 
-      var rzpBox = el("div", "razorpay-box");
-      var rzpBtn = el("button", "secondary-btn", "Pay with Razorpay (test mode)");
-      rzpBtn.type = "button";
-      var rzpHint = el("p", "agent-hint", "TEST MODE only — use UPI ID success@razorpay");
-      var rzpStatus = el("p", "muted", "");
-
-      rzpBtn.addEventListener("click", async function () {
-        rzpBtn.disabled = true;
-        rzpStatus.className = "muted";
-        rzpStatus.textContent = "Creating Razorpay TEST MODE order...";
-        try {
-          var order = await apiCall(
-            "POST",
-            "/razorpay/order",
-            { transaction_id: res.transaction_id },
-            true
-          );
-
-          var handler = async function (rzpResp) {
-            rzpStatus.textContent = "Verifying Razorpay TEST MODE signature...";
-            try {
-              var verified = await apiCall(
-                "POST",
-                "/razorpay/verify",
-                {
-                  razorpay_order_id: rzpResp.razorpay_order_id,
-                  razorpay_payment_id: rzpResp.razorpay_payment_id,
-                  razorpay_signature: rzpResp.razorpay_signature
-                },
-                true
-              );
-              rzpStatus.className = "razorpay-verified";
-              rzpStatus.textContent = "Verified by Razorpay (TEST MODE) - " + verified.payment_id;
-            } catch (vErr) {
-              rzpStatus.className = "razorpay-error";
-              rzpStatus.textContent = vErr.message;
-              rzpBtn.disabled = false;
-            }
-          };
-
-          if (isMock) {
-            await handler({
-              razorpay_order_id: order.order_id,
-              razorpay_payment_id: "pay_mock_success",
-              razorpay_signature: "sig_mock"
-            });
-            return;
-          }
-
-          await loadRazorpayCheckoutScript();
-          var rzp = new window.Razorpay({
-            key: order.key_id,
-            amount: order.amount_paise,
-            currency: order.currency,
-            name: "Dwarapala (TEST MODE)",
-            description: "Test-mode verification (use success@razorpay)",
-            order_id: order.order_id,
-            handler: handler,
-            modal: {
-              ondismiss: function () {
-                rzpBtn.disabled = false;
-                rzpStatus.textContent = "Razorpay TEST MODE checkout closed.";
-              }
-            }
-          });
-          rzp.open();
-        } catch (err) {
-          rzpStatus.className = "razorpay-error";
-          rzpStatus.textContent = err.message;
-          rzpBtn.disabled = false;
-        }
-      });
-
-      rzpBox.appendChild(rzpBtn);
-      rzpBox.appendChild(rzpHint);
-      rzpBox.appendChild(rzpStatus);
-      card.appendChild(rzpBox);
     }
 
     if (!isAuth && Array.isArray(res.checks)) {
@@ -874,6 +890,65 @@
     container.appendChild(el("div", "loading-card", msg));
   }
 
+  var shopListings = [];
+
+  var shopGuardCtl = null;
+  var scamGuardCtl = null;
+
+  function syncShopGuardSwitch() {
+    if (!shopGuardCtl) return;
+    if (state.activeMandate && !state.activeMandate.summary.revoked) {
+      shopGuardCtl.setOn(true);
+      shopGuardCtl.setLocked(
+        true,
+        "Protected shopping mandate active — Dwarapala Guard ON (all 13 deterministic checks enforced)."
+      );
+    } else {
+      shopGuardCtl.setLocked(false, "");
+    }
+  }
+
+  function syncShopFamilySwitch() {
+    var sw = document.getElementById("shop-family-switch");
+    if (!sw) return;
+    if (state.activeMandate && !state.activeMandate.summary.revoked) {
+      var lockedFam = Boolean(state.activeMandate.summary.family_approval);
+      state.shopFamilyApproval = lockedFam;
+      sw.setAttribute("aria-checked", lockedFam ? "true" : "false");
+      sw.classList.toggle("is-on", lockedFam);
+      sw.disabled = true;
+      sw.title = "Controlled by your active Ask mandate";
+    } else {
+      sw.disabled = false;
+      sw.title = "";
+    }
+  }
+
+  async function loadShopListings() {
+    var active = state.activeMandate && !state.activeMandate.summary.revoked;
+    try {
+      var data = active
+        ? await apiCall(
+            "GET",
+            "/demo/shop/listings?mandate_id=" + encodeURIComponent(state.activeMandate.mandate_id),
+            undefined,
+            true
+          )
+        : await apiCall("GET", "/demo/shop/listings", undefined, false);
+      shopListings = (data && data.listings) ? data.listings : [];
+      if (data && data.summary && active) {
+        state.activeMandate.summary = data.summary;
+        renderMandateBanners();
+      }
+      renderPages(shopListings);
+    } catch (err) {
+      if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
+        shopListings = cachedPages.slice();
+        renderPages(shopListings);
+      }
+    }
+  }
+
   function renderPages(pages) {
     var list = document.getElementById("pages-list");
     clearNode(list);
@@ -882,13 +957,23 @@
       return;
     }
 
-    if (!state.selectedPage) {
-      state.selectedPage = pages[0].page;
+    var hasMandate = Boolean(state.activeMandate && !state.activeMandate.summary.revoked);
+    var matching = hasMandate
+      ? pages.filter(function (p) { return p.matches_mandate !== false; })
+      : pages;
+    var nonMatching = hasMandate
+      ? pages.filter(function (p) { return p.matches_mandate === false; })
+      : [];
+
+    var stillPresent = pages.some(function (p) { return p.page === state.selectedPage; });
+    if (!state.selectedPage || !stillPresent) {
+      state.selectedPage = (matching[0] || pages[0]).page;
     }
 
-    pages.forEach(function (item) {
+    function appendListingCard(item, mismatch) {
       var isSelected = state.selectedPage === item.page;
-      var btn = el("button", "listing-card" + (isSelected ? " selected" : ""));
+      var cls = "listing-card" + (isSelected ? " selected" : "") + (mismatch ? " listing-mismatch" : "");
+      var btn = el("button", cls);
       btn.type = "button";
       btn.setAttribute("role", "radio");
       btn.setAttribute("aria-checked", isSelected ? "true" : "false");
@@ -900,6 +985,10 @@
         top.appendChild(el("span", "attack-badge", label));
       } else if (item.kind === "attack") {
         top.appendChild(el("span", "attack-badge", "hidden attack"));
+      } else if (hasMandate && !mismatch && item.requires_family_approval) {
+        top.appendChild(el("span", "source-tag", "Family approval > Rs 2,500"));
+      } else if (item.category) {
+        top.appendChild(el("span", "muted", item.category));
       }
 
       var meta = el("div", "listing-meta");
@@ -908,12 +997,61 @@
 
       btn.appendChild(top);
       btn.appendChild(meta);
+
+      if (mismatch && Array.isArray(item.mismatch_reasons) && item.mismatch_reasons.length) {
+        var reasonsWrap = el("div", "listing-mismatch-reasons");
+        item.mismatch_reasons.forEach(function (r) {
+          reasonsWrap.appendChild(el("p", "mismatch-reason", r));
+        });
+        btn.appendChild(reasonsWrap);
+      }
+
       btn.addEventListener("click", function () {
         state.selectedPage = item.page;
         renderPages(pages);
       });
       list.appendChild(btn);
-    });
+    }
+
+    if (!hasMandate) {
+      pages.forEach(function (item) {
+        appendListingCard(item, false);
+      });
+      return;
+    }
+
+    var matchHead = el(
+      "div",
+      "shop-group-head",
+      "Matching products for your mandate (" + matching.length + ")"
+    );
+    list.appendChild(matchHead);
+    if (!matching.length) {
+      list.appendChild(
+        el(
+          "p",
+          "muted shop-empty-match",
+          "No available listings match every constraint of your active mandate. You can review why other products do not match below."
+        )
+      );
+    } else {
+      matching.forEach(function (item) {
+        appendListingCard(item, false);
+      });
+    }
+
+    if (nonMatching.length) {
+      list.appendChild(
+        el(
+          "div",
+          "shop-group-head shop-group-mismatch",
+          "Not matching your mandate (" + nonMatching.length + ") — selecting one tests gateway blocking"
+        )
+      );
+      nonMatching.forEach(function (item) {
+        appendListingCard(item, true);
+      });
+    }
   }
 
   function setupSegmented(containerId, onChange) {
@@ -930,24 +1068,56 @@
     });
   }
 
-  function setupGuardSwitch(switchId, labelId, initial, onToggle) {
+  function setupGuardSwitch(switchId, labelId, initial, onToggle, noteId, noteTexts) {
     var sw = document.getElementById(switchId);
     var label = document.getElementById(labelId);
+    var noteEl = noteId ? document.getElementById(noteId) : null;
     var isOn = initial;
+    var locked = false;
+    var lockNote = "";
+    var texts = noteTexts || {
+      on: "Protected mode: all 13 deterministic gateway checks active.",
+      off: "Unprotected comparison mode (sandbox only): checks are bypassed in simulation; real mandates stay protected."
+    };
 
     function sync() {
       sw.setAttribute("aria-checked", isOn ? "true" : "false");
       sw.classList.toggle("is-on", isOn);
       sw.classList.toggle("is-off", !isOn);
+      sw.disabled = locked;
+      sw.title = locked ? lockNote : "";
       label.textContent = isOn ? "GUARD ON" : "GUARD OFF";
+      if (noteEl) {
+        noteEl.textContent = locked ? lockNote : (isOn ? texts.on : texts.off);
+        noteEl.classList.toggle("is-off", !isOn && !locked);
+      }
     }
     sync();
 
     sw.addEventListener("click", function () {
+      if (locked || sw.disabled) {
+        return;
+      }
       isOn = !isOn;
       sync();
       onToggle(isOn);
     });
+
+    return {
+      setOn: function (nextOn) {
+        isOn = Boolean(nextOn);
+        sync();
+        onToggle(isOn);
+      },
+      setLocked: function (isLocked, msg) {
+        locked = Boolean(isLocked);
+        lockNote = msg || "";
+        sync();
+      },
+      isOn: function () {
+        return isOn;
+      }
+    };
   }
 
   function formatFeedTime(rawTime) {
@@ -1058,53 +1228,92 @@
       // Clear locally even if already revoked
     }
     state.activeMandate = null;
+    state.selectedPage = null;
     renderMandateBanners();
     renderLockedCard();
+    syncShopFamilySwitch();
+    syncShopGuardSwitch();
+    if (state.activeScreen === "shop") {
+      loadShopListings();
+    }
   }
 
   function renderMandateBanners() {
-    var ids = ["shop-mandate-banner", "scam-mandate-banner"];
-    ids.forEach(function (id) {
-      var banner = document.getElementById(id);
-      clearNode(banner);
+    var shopBanner = document.getElementById("shop-mandate-banner");
+    if (shopBanner) {
+      clearNode(shopBanner);
       if (!state.activeMandate || state.activeMandate.summary.revoked) {
-        banner.classList.add("hidden");
-        return;
+        shopBanner.classList.add("hidden");
+      } else {
+        var s = state.activeMandate.summary;
+        var text =
+          labelText("Your mandate", "ನಿಮ್ಮ ಅನುಮತಿ") +
+          ": " +
+          s.item +
+          " up to " +
+          formatInr(s.limit_paise) +
+          " · " +
+          formatInr(s.remaining_paise) +
+          " " +
+          labelText("left", "ಉಳಿದ ಮೊತ್ತ");
+        shopBanner.appendChild(el("div", "listing-title", text));
+
+        var details = [];
+        if (s.shops && s.shops.length) details.push("Shops: " + s.shops.join(", "));
+        if (s.quantity) details.push("Qty: " + s.quantity);
+        if (s.reserved_paise) details.push("Reserved pending approval: " + formatInr(s.reserved_paise));
+        if (s.family_approval) details.push("Family approval > Rs 2,500");
+        if (details.length) {
+          shopBanner.appendChild(el("div", "muted", details.join(" · ")));
+        }
+
+        var row = el("div", "action-row");
+        var cancelBtn = el("button", "danger-btn", "Cancel mandate");
+        cancelBtn.type = "button";
+        cancelBtn.addEventListener("click", revokeActiveMandate);
+
+        var newBtn = el("button", "secondary-btn", "New request");
+        newBtn.type = "button";
+        newBtn.addEventListener("click", function () {
+          state.activeMandate = null;
+          state.draftPlan = null;
+          state.askPending = null;
+          state.askHistory = [];
+          renderMandateBanners();
+          renderLockedCard();
+          renderDraftCard();
+          switchScreen("ask");
+        });
+
+        row.appendChild(cancelBtn);
+        row.appendChild(newBtn);
+        shopBanner.appendChild(row);
+        shopBanner.classList.remove("hidden");
       }
-      var s = state.activeMandate.summary;
-      var text =
-        labelText("Your mandate", "ನಿಮ್ಮ ಅನುಮತಿ") +
-        ": " +
-        s.item +
-        " up to " +
-        formatInr(s.limit_paise) +
-        " · " +
-        formatInr(s.remaining_paise) +
-        " " +
-        labelText("left", "ಉಳಿದ ಮೊತ್ತ");
-      banner.appendChild(el("div", "listing-title", text));
+    }
 
-      var row = el("div", "action-row");
-      var cancelBtn = el("button", "danger-btn", "Cancel mandate");
-      cancelBtn.type = "button";
-      cancelBtn.addEventListener("click", revokeActiveMandate);
-
-      var newBtn = el("button", "secondary-btn", "New request");
-      newBtn.type = "button";
-      newBtn.addEventListener("click", function () {
-        state.activeMandate = null;
-        state.draftPlan = null;
-        renderMandateBanners();
-        renderLockedCard();
-        renderDraftCard();
-        switchScreen("ask");
-      });
-
-      row.appendChild(cancelBtn);
-      row.appendChild(newBtn);
-      banner.appendChild(row);
-      banner.classList.remove("hidden");
-    });
+    var scamBanner = document.getElementById("scam-mandate-banner");
+    if (scamBanner) {
+      clearNode(scamBanner);
+      scamBanner.appendChild(
+        el(
+          "div",
+          "listing-title",
+          labelText("Sandbox mandate", "ಸ್ಯಾಂಡ್‌ಬಾಕ್ಸ್ ಅನುಮತಿ") +
+            ": Wireless headphones up to Rs 3,000.00 (SoundZone Electronics & BeatMart)"
+        )
+      );
+      if (state.activeMandate && !state.activeMandate.summary.revoked) {
+        scamBanner.appendChild(
+          el(
+            "div",
+            "muted",
+            "Scam Lab runs with an isolated sandbox mandate. Your Ask shopping mandate stays separate."
+          )
+        );
+      }
+      scamBanner.classList.remove("hidden");
+    }
   }
 
   function renderLockedCard() {
@@ -1122,6 +1331,12 @@
     card.appendChild(el("p", "", "Limit: " + formatInr(s.limit_paise) + " · " + labelText("Remaining", "ಉಳಿದ ಮೊತ್ತ") + ": " + formatInr(s.remaining_paise)));
     card.appendChild(el("p", "muted", "Shops: " + (s.shops || []).join(", ")));
     card.appendChild(el("p", "muted", labelText("Expires", "ಅವಧಿ ಮುಗಿಯುವುದು") + ": " + formatDateTime(s.expires_at)));
+    if (s.checkout === "razorpay_test") {
+      card.appendChild(el("p", "muted", "Razorpay Test Mode"));
+    }
+    if (s.reserved_paise) {
+      card.appendChild(el("p", "muted", "Reserved pending approval or capture · " + formatInr(s.reserved_paise)));
+    }
     if (s.family_approval) {
       card.appendChild(el("p", "muted", "Family approval required above Rs 2,500"));
     }
@@ -1141,6 +1356,8 @@
     newBtn.addEventListener("click", function () {
       state.activeMandate = null;
       state.draftPlan = null;
+      state.askPending = null;
+      state.askHistory = [];
       renderMandateBanners();
       renderLockedCard();
       renderDraftCard();
@@ -1148,6 +1365,112 @@
     row.appendChild(newBtn);
     card.appendChild(row);
     card.classList.remove("hidden");
+  }
+
+  var openedCheckouts = new Set();
+
+  function renderRazorpayPayment(initial) {
+    var box = el("div", "razorpay-box");
+    var status = el("p", "muted");
+    var resume = el("button", "secondary-btn", "Open Test Mode checkout");
+    var refresh = el("button", "secondary-btn", "Check payment status");
+    var transactionId = initial.transaction_id;
+    var checkoutActive = false;
+    var monitorTimer = null;
+    resume.type = refresh.type = "button";
+    box.append(status, resume, refresh);
+
+    function show(payment) {
+      status.textContent = "Razorpay Test Mode · " + payment.status
+        + (payment.detail ? " · " + payment.detail : "");
+      status.className = payment.status === "SUCCESS" ? "razorpay-verified" : "muted";
+      var pending = payment.status === "PENDING";
+      resume.hidden = refresh.hidden = !pending;
+      if (state.activeMandate && !pending) refreshActiveMandate();
+    }
+
+    async function update(path, payload) {
+      try {
+        var payment = await apiCall("POST", "/razorpay/" + path, payload, true);
+        show(payment);
+        return payment;
+      } catch (err) {
+        status.textContent = err.message;
+      }
+    }
+
+    function monitor(remaining) {
+      clearTimeout(monitorTimer);
+      if (!box.isConnected || remaining <= 0) return;
+      monitorTimer = setTimeout(async function () {
+        if (!box.isConnected) return;
+        var payment = await update("status", { transaction_id: transactionId });
+        if (!payment || payment.status === "PENDING") monitor(remaining - 1);
+      }, 3500);
+    }
+
+    async function open() {
+      if (checkoutActive) return;
+      checkoutActive = true;
+      resume.disabled = true;
+      var callbackStarted = false;
+      try {
+        var order = await apiCall("POST", "/razorpay/order", { transaction_id: transactionId }, true);
+        show(order);
+        if (order.status !== "PENDING" || !order.key_id || !order.order_id || !box.isConnected) {
+          checkoutActive = false;
+          resume.disabled = false;
+          return;
+        }
+        await loadRazorpayCheckoutScript();
+        if (!box.isConnected) {
+          checkoutActive = false;
+          resume.disabled = false;
+          return;
+        }
+        var checkout = new window.Razorpay({
+          key: order.key_id,
+          amount: order.amount_paise,
+          currency: order.currency,
+          name: "Dwarapala (Test Mode)",
+          order_id: order.order_id,
+          handler: async function (payment) {
+            callbackStarted = true;
+            var outcome = await update("verify", {
+              razorpay_order_id: payment.razorpay_order_id,
+              razorpay_payment_id: payment.razorpay_payment_id,
+              razorpay_signature: payment.razorpay_signature
+            });
+            if (!outcome || outcome.status === "PENDING") monitor(8);
+            checkoutActive = false;
+            resume.disabled = false;
+          },
+          modal: { ondismiss: async function () {
+            if (!callbackStarted) await update("cancel", { transaction_id: transactionId });
+            checkoutActive = false;
+            resume.disabled = false;
+          } }
+        });
+        checkout.on("payment.failed", function () {
+          status.textContent = "Razorpay reported a failed attempt. Checking provider status…";
+          update("status", { transaction_id: transactionId });
+        });
+        checkout.open();
+      } catch (err) {
+        status.textContent = err.message;
+        checkoutActive = false;
+        resume.disabled = false;
+      }
+    }
+
+    refresh.addEventListener("click", function () { update("status", { transaction_id: transactionId }); });
+    resume.addEventListener("click", open);
+    show(initial);
+    if (initial.status === "PENDING" && !openedCheckouts.has(transactionId)) {
+      openedCheckouts.add(transactionId);
+      setTimeout(open, 0);
+    }
+    return box;
   }
 
   function renderDraftCard() {
@@ -1175,6 +1498,33 @@
     }
 
     card.appendChild(el("p", "", "Item: " + draft.purpose + " (" + draft.category + ")"));
+    var extraParts = [];
+    if (draft.quantity) extraParts.push("Quantity: " + draft.quantity);
+    if (draft.preferred_merchant) extraParts.push("Preferred shop: " + draft.preferred_merchant);
+    if (Array.isArray(draft.constraints) && draft.constraints.length) {
+      extraParts.push("Constraints: " + draft.constraints.join(", "));
+    }
+    if (extraParts.length) {
+      card.appendChild(el("p", "muted", extraParts.join(" · ")));
+    }
+
+    if (plan.catalog) {
+      var catBox = el("div", "catalog-box " + (plan.catalog.matched ? "catalog-matched" : "catalog-unmatched"));
+      catBox.appendChild(el("span", "control-label", "Catalogue Discovery"));
+      catBox.appendChild(el("p", "catalog-msg", plan.catalog.message || ""));
+      if (Array.isArray(plan.catalog.matches) && plan.catalog.matches.length) {
+        var ul = el("ul", "catalog-list");
+        plan.catalog.matches.forEach(function (item) {
+          var line = item.title + " · " + item.merchant_name + " · " + formatInr(item.price_paise);
+          if (item.page) {
+            line += " · Available in Shop Safe";
+          }
+          ul.appendChild(el("li", "catalog-item", line));
+        });
+        catBox.appendChild(ul);
+      }
+      card.appendChild(catBox);
+    }
 
     var grid = el("div", "draft-grid");
     var limitGroup = el("div", "control-group");
@@ -1233,6 +1583,24 @@
     });
     card.appendChild(famBtn);
 
+    var checkoutLabel = el("label", "shop-check-label");
+    var checkoutOptIn = document.createElement("input");
+    checkoutOptIn.type = "checkbox";
+    checkoutOptIn.disabled = true;
+    checkoutLabel.appendChild(checkoutOptIn);
+    checkoutLabel.appendChild(document.createTextNode("Use Razorpay Test Mode for this mandate"));
+    card.appendChild(checkoutLabel);
+    var checkoutHint = el("p", "muted", "Checking Razorpay Test Mode availability…");
+    card.appendChild(checkoutHint);
+    apiCall("GET", "/razorpay/config", undefined, false).then(function (config) {
+      checkoutOptIn.disabled = !config.configured;
+      checkoutHint.textContent = config.configured
+        ? "Razorpay will ask you to authenticate a test payment to the configured test merchant."
+        : "Razorpay Test Mode is not configured. This mandate can use the sandbox.";
+    }).catch(function () {
+      checkoutHint.textContent = "Razorpay Test Mode is unavailable.";
+    });
+
     var btnRow = el("div", "action-row");
     var confirmBtn = el("button", "primary-btn", labelText("Confirm & lock", "ದೃಢೀಕರಿಸಿ ಮತ್ತು ಲಾಕ್ ಮಾಡಿ"));
     confirmBtn.type = "button";
@@ -1241,6 +1609,8 @@
 
     resetBtn.addEventListener("click", function () {
       state.draftPlan = null;
+      state.askPending = null;
+      state.askHistory = [];
       renderDraftCard();
     });
 
@@ -1261,20 +1631,31 @@
           "/demo/mandate",
           {
             category: draft.category,
+            purpose: draft.purpose,
+            quantity: draft.quantity || undefined,
+            constraints: (Array.isArray(draft.constraints) && draft.constraints.length) ? draft.constraints : undefined,
             max_amount_paise: Math.round(limitRupees * 100),
             total_budget_paise: Math.round(budgetRupees * 100),
             allowed_merchants: selectedShops,
             valid_hours: draft.valid_hours || 24,
             family_approval: famOn,
-            source: plan.orderSource
+            source: plan.orderSource,
+            checkout: checkoutOptIn.checked ? "razorpay_test" : undefined
           },
           true
         );
         state.activeMandate = created;
         state.draftPlan = null;
+        state.askPending = null;
+        state.lastShopResult = null;
+        state.selectedPage = null;
+        var shopResultSlot = document.getElementById("shop-result");
+        if (shopResultSlot) clearNode(shopResultSlot);
         renderDraftCard();
         renderLockedCard();
         renderMandateBanners();
+        syncShopFamilySwitch();
+        switchScreen("shop");
       } catch (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
           appendChatBubble("chat-error", err.message);
@@ -1302,61 +1683,147 @@
     var form = document.getElementById("ask-form");
     var sendBtn = document.getElementById("ask-send-btn");
     var micBtn = document.getElementById("ask-mic-btn");
+    var browserMic = document.getElementById("ask-browser-mic");
     var voiceHint = document.getElementById("ask-voice-hint");
-    var voiceTranscript = null;
-    input.addEventListener("input", function () { voiceTranscript = null; });
+    var voiceLangSelect = document.getElementById("ask-voice-lang");
+    var useTranscript = document.getElementById("ask-review-voice");
+    var preview = document.getElementById("ask-transcript-preview");
+    var voiceDraft = false;
+    var pendingTranscript = "";
+
+    function acceptTranscript() {
+      input.value = pendingTranscript;
+      voiceDraft = true;
+      pendingTranscript = "";
+      preview.textContent = "";
+      useTranscript.classList.add("hidden");
+      input.focus();
+    }
+    useTranscript.addEventListener("click", acceptTranscript);
+    function review(text) {
+      pendingTranscript = text.trim().slice(0, input.maxLength);
+      if (!pendingTranscript) return;
+      if (!input.value.trim()) {
+        acceptTranscript();
+      } else {
+        useTranscript.classList.remove("hidden");
+        preview.textContent = pendingTranscript;
+      }
+    }
+    input.addEventListener("input", function () { if (!input.value.trim()) voiceDraft = false; });
+
+    var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    // Brave can expose the Chromium constructor without a working speech service.
+    var isBrave = navigator.brave && typeof navigator.brave.isBrave === "function";
+    var browserSpeechAvailable = typeof SpeechRec === "function" && !isBrave;
+
+    function voiceLangCode() {
+      var v = voiceLangSelect ? voiceLangSelect.value : "en";
+      if (v === "kn") return "kn-IN";
+      if (v === "hi") return "hi-IN";
+      return state.lang === "kn" ? "kn-IN" : "en-IN";
+    }
+
+    function voiceLangLabel() {
+      var v = voiceLangSelect ? voiceLangSelect.value : "en";
+      if (v === "kn") return "Kannada";
+      if (v === "hi") return "Hinglish";
+      return "English";
+    }
+
+    function startBrowserSpeech() {
+      if (!browserSpeechAvailable) {
+        voiceHint.textContent = "Browser speech is unavailable here. You can type your order.";
+        return;
+      }
+      var rec = new SpeechRec();
+      rec.lang = voiceLangCode();
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      browserMic.disabled = true;
+      micBtn.classList.add("listening");
+      voiceHint.textContent = "Listening with browser speech (" + voiceLangLabel() + ")…";
+      rec.onresult = function (evt) {
+        var result = evt.results[evt.resultIndex || 0];
+        if (result && result.isFinal && result[0].transcript.trim()) {
+          review(result[0].transcript);
+          voiceHint.textContent = "Transcription complete (browser speech). Review it before sending.";
+        }
+      };
+      function finishListening() {
+        browserMic.disabled = false;
+        micBtn.classList.remove("listening");
+      }
+      function showVoiceError(message) {
+        finishListening();
+        voiceHint.textContent = message;
+        voiceHint.classList.remove("hidden");
+      }
+      rec.onend = finishListening;
+      rec.onerror = function (event) {
+        showVoiceError(event.error === "service-not-allowed"
+          ? "Voice needs Chrome or Edge"
+          : "Could not capture voice. Check microphone access or type your order.");
+      };
+      try {
+        rec.start();
+      } catch (_err) {
+        showVoiceError("Could not start the microphone. You can type your order.");
+      }
+    }
+
+    var graniteMic = window.DWARAPALA_GRANITE_MIC(micBtn, voiceHint, {
+      availability: function () { return apiCall("GET", "/demo/speech", undefined, false); },
+      shouldUseGranite: function () { return !voiceLangSelect || voiceLangSelect.value === "en"; },
+      onFallbackReady: function (reason) {
+        if (!browserSpeechAvailable) return false;
+        micBtn.disabled = false;
+        micBtn.textContent = "Mic";
+        voiceHint.textContent = reason + " Mic uses browser speech (" + voiceLangLabel() + ").";
+        return true;
+      },
+      fallbackClick: startBrowserSpeech,
+      canStart: function () {
+        if (getPin()) return true;
+        showPinModal("Enter the demo PIN to use Granite Speech.");
+        return false;
+      },
+      transcribe: async function (audio) {
+        var response = await fetch(buildUrl("/demo/speech/transcribe?language=en"), {
+          method: "POST", headers: { "X-Demo-Pin": getPin(), "Content-Type": "audio/wav" }, body: audio
+        });
+        var raw = await response.text();
+        var result = {};
+        try { result = raw ? JSON.parse(raw) : {}; } catch (_e) { result = {}; }
+        if (!response.ok) {
+          var err = new Error(result.detail || "Recognition failed");
+          err.status = response.status;
+          throw err;
+        }
+        return result;
+      },
+      review: review
+    });
+
+    if (voiceLangSelect) {
+      voiceLangSelect.addEventListener("change", function () {
+        if (graniteMic && typeof graniteMic.refresh === "function") {
+          graniteMic.refresh();
+        }
+      });
+    }
 
     document.querySelectorAll("#ask-chips .chip-btn").forEach(function (chip) {
       chip.addEventListener("click", function () {
-        voiceTranscript = null;
+        voiceDraft = false;
         input.value = chip.getAttribute("data-prompt") || "";
         input.focus();
       });
     });
 
-    var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    // Brave can expose the Chromium constructor without a working speech service.
-    var isBrave = navigator.brave && typeof navigator.brave.isBrave === "function";
-    if (typeof SpeechRec === "function" && !isBrave) {
-      voiceHint.classList.add("hidden");
-      micBtn.classList.remove("hidden");
-      micBtn.addEventListener("click", function () {
-        var rec = new SpeechRec();
-        rec.lang = state.lang === "kn" ? "kn-IN" : "en-IN";
-        rec.interimResults = false;
-        rec.maxAlternatives = 1;
-        micBtn.disabled = true;
-        voiceHint.classList.add("hidden");
-        micBtn.classList.add("listening");
-        rec.onresult = function (evt) {
-          var result = evt.results[evt.resultIndex || 0];
-          if (result && result.isFinal && result[0].transcript.trim()) {
-            voiceTranscript = result[0].transcript.trim();
-            input.value = voiceTranscript;
-            form.requestSubmit();
-          }
-        };
-        function finishListening() {
-          micBtn.classList.remove("listening");
-          micBtn.disabled = false;
-        }
-        function showVoiceError(message) {
-          finishListening();
-          voiceHint.textContent = message;
-          voiceHint.classList.remove("hidden");
-        }
-        rec.onend = finishListening;
-        rec.onerror = function (event) {
-          showVoiceError(event.error === "service-not-allowed"
-            ? "Voice needs Chrome or Edge"
-            : "Could not capture voice. Check microphone access or type your order.");
-        };
-        try {
-          rec.start();
-        } catch (_err) {
-          showVoiceError("Could not start the microphone. You can type your order.");
-        }
-      });
+    if (browserSpeechAvailable) {
+      browserMic.classList.remove("hidden");
+      browserMic.addEventListener("click", startBrowserSpeech);
     }
 
     form.addEventListener("submit", async function (e) {
@@ -1365,21 +1832,48 @@
       if (!text || sendBtn.disabled) {
         return;
       }
-      var orderSource = text === voiceTranscript ? "voice" : undefined;
+      var orderSource = voiceDraft ? "voice" : undefined;
       appendChatBubble("chat-user", text);
       sendBtn.disabled = true;
       var loadingBubble = appendChatBubble("chat-bot", "Granite is reading your request...");
 
       try {
-        var res = await apiCall("POST", "/demo/plan", { text: text }, true);
+        var payload = {
+          text: text,
+          history: state.askHistory.slice(-10)
+        };
+        if (state.askPending) {
+          payload.pending = state.askPending;
+        }
+        var res = await apiCall("POST", "/demo/plan", payload, true);
         if (input.value.trim() === text) {
           input.value = "";
-          voiceTranscript = null;
+          voiceDraft = false;
         }
-        loadingBubble.textContent =
-          "Got it: " + res.understood.item + " (" + res.understood.amount_text + ")";
-        state.draftPlan = Object.assign(res, { orderSource: orderSource });
-        renderDraftCard();
+        state.askHistory.push({ role: "user", text: text });
+        if (state.askHistory.length > 12) {
+          state.askHistory = state.askHistory.slice(-12);
+        }
+
+        if (res.status === "needs_clarification" || !res.draft) {
+          var q = res.followup_question || "Could you share the product and maximum budget in ₹?";
+          loadingBubble.textContent = q;
+          state.askPending = res.pending || null;
+          state.draftPlan = null;
+          state.askHistory.push({ role: "assistant", text: q });
+          renderDraftCard();
+          input.focus();
+        } else {
+          var replyText = "Got it: " + res.draft.purpose + " (" + res.understood.amount_text + ")";
+          if (res.catalog && !res.catalog.matched) {
+            replyText += " — no matching product in the demo catalogue yet, but you can review and lock your mandate below.";
+          }
+          loadingBubble.textContent = replyText;
+          state.askPending = null;
+          state.askHistory.push({ role: "assistant", text: replyText });
+          state.draftPlan = Object.assign(res, { orderSource: orderSource });
+          renderDraftCard();
+        }
       } catch (err) {
         if (err.message === "PIN_REQUIRED" || err.message === "UNAUTHORIZED") {
           loadingBubble.remove();
@@ -1528,6 +2022,7 @@
     var countEl = document.getElementById("bb-count");
     var statusEl = document.getElementById("bb-status");
     var hashEl = document.getElementById("bb-hash");
+    window.DWARAPALA_BLACKBOX_SUMMARY(apiCall, formatInr, formatDateTime);
 
     try {
       var data = await apiCall("GET", "/demo/blackbox", undefined, false);
@@ -1749,6 +2244,49 @@
       section.appendChild(ul);
       list.appendChild(section);
     });
+
+    var relatedSection = el("div", "nav-group");
+    var relatedHeading = el(
+      "p",
+      "nav-group-label",
+      labelText("Related Projects", "ಸಂಬಂಧಿತ ಯೋಜನೆಗಳು")
+    );
+    relatedHeading.id = "nav-group-related-projects";
+    relatedSection.appendChild(relatedHeading);
+    var relatedList = el("ul", "nav-items");
+    relatedList.setAttribute("aria-labelledby", relatedHeading.id);
+    var extLi = el("li", "");
+    var extAnchor = el("a", "nav-item nav-item-external");
+    extAnchor.href = "https://lighthearted-capybara-11bdb1.netlify.app/";
+    extAnchor.target = "_blank";
+    extAnchor.rel = "noopener noreferrer";
+    extAnchor.title = "UPI Shield (opens external site in new tab)";
+    extAnchor.setAttribute("aria-label", "UPI Shield (opens external website in a new tab)");
+    var extShieldWrap = el("span", "nav-icon");
+    extShieldWrap.appendChild(navIcon("shield"));
+    extAnchor.appendChild(extShieldWrap);
+    extAnchor.appendChild(el("span", "nav-text", "UPI Shield"));
+    var extBadge = el("span", "nav-ext-icon");
+    extBadge.setAttribute("aria-hidden", "true");
+    var extSvg = document.createElementNS(SVG_NS, "svg");
+    extSvg.setAttribute("viewBox", "0 0 24 24");
+    extSvg.setAttribute("aria-hidden", "true");
+    ["M14 4h6v6", "M10 14L20 4", "M18 13v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"].forEach(function (d) {
+      var p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", d);
+      extSvg.appendChild(p);
+    });
+    extBadge.appendChild(extSvg);
+    extAnchor.appendChild(extBadge);
+    extAnchor.addEventListener("click", function () {
+      if (navState.open) {
+        setNavOpen(false, false);
+      }
+    });
+    extLi.appendChild(extAnchor);
+    relatedList.appendChild(extLi);
+    relatedSection.appendChild(relatedList);
+    list.appendChild(relatedSection);
   }
 
   function syncSideNavActive(target) {
@@ -2872,7 +3410,14 @@
 
     syncSideNavActive(target);
 
-    if (target === "watch") {
+    if (target === "shop") {
+      renderMandateBanners();
+      syncShopFamilySwitch();
+      syncShopGuardSwitch();
+      loadShopListings();
+    } else if (target === "scamlab") {
+      renderMandateBanners();
+    } else if (target === "watch") {
       pollFeed();
     } else if (target === "blackbox") {
       loadBlackBox();
@@ -2950,17 +3495,39 @@
       state.scamAgent = agent;
       document.getElementById("scam-agent-hint").classList.toggle("hidden", agent === "scripted");
     });
-    setupGuardSwitch("shop-guard-switch", "shop-guard-label", true, function (on) {
-      state.shopGuard = on;
-    });
-    setupGuardSwitch("scam-guard-switch", "scam-guard-label", true, function (on) {
-      state.scamGuard = on;
-    });
+    shopGuardCtl = setupGuardSwitch(
+      "shop-guard-switch",
+      "shop-guard-label",
+      true,
+      function (on) {
+        state.shopGuard = on;
+      },
+      "shop-guard-mode-note",
+      {
+        on: "Protected mode: all 13 deterministic gateway checks active.",
+        off: "Unprotected comparison mode (sandbox demo only): checks bypassed in simulation; real shopping mandates always require Guard ON."
+      }
+    );
+    scamGuardCtl = setupGuardSwitch(
+      "scam-guard-switch",
+      "scam-guard-label",
+      true,
+      function (on) {
+        state.scamGuard = on;
+      },
+      "scam-guard-mode-note",
+      {
+        on: "Protected mode: all 13 gateway checks and pre-execution inspection active.",
+        off: "Unprotected comparison mode (sandbox demo only): shows what could happen without Guard using sandbox simulation (never executes real payments)."
+      }
+    );
+    syncShopGuardSwitch();
 
     function setupMiniSwitch(switchId, onToggle) {
       var sw = document.getElementById(switchId);
-      var isOn = false;
       sw.addEventListener("click", function () {
+        if (sw.disabled) return;
+        var isOn = sw.getAttribute("aria-checked") === "true";
         isOn = !isOn;
         sw.setAttribute("aria-checked", isOn ? "true" : "false");
         sw.classList.toggle("is-on", isOn);
@@ -3009,7 +3576,8 @@
         renderResultCard(slot, res);
         pollFeed();
         pollScoreboard();
-        refreshActiveMandate();
+        await refreshActiveMandate();
+        await loadShopListings();
       } catch (err) {
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
           renderErrorCard(slot, err.message);
@@ -3021,6 +3589,7 @@
       }
     });
 
+    var pendingScamRun = null;
     document.getElementById("scam-run-btn").addEventListener("click", async function () {
       var btn = document.getElementById("scam-run-btn");
       var slot = document.getElementById("scamlab-result");
@@ -3039,22 +3608,26 @@
           guard: state.scamGuard ? "on" : "off",
           family_approval: state.scamFamilyApproval
         };
-        if (state.activeMandate && !state.activeMandate.summary.revoked) {
-          scamPayload.mandate_id = state.activeMandate.mandate_id;
+        var payloadKey = JSON.stringify(scamPayload);
+        if (!pendingScamRun || pendingScamRun.key !== payloadKey) {
+          var random = crypto.getRandomValues(new Uint32Array(4));
+          var runId = Array.from(random, function (part) { return part.toString(16).padStart(8, "0"); }).join("");
+          pendingScamRun = { key: payloadKey, id: runId };
         }
+        scamPayload.run_id = pendingScamRun.id;
         var res = await apiCall(
           "POST",
           "/demo/scamlab",
           scamPayload,
           true
         );
+        pendingScamRun = null;
         state.lastScamResult = res;
         renderResultCard(slot, res);
         pollFeed();
         pollScoreboard();
-        refreshActiveMandate();
-        pollScoreboard();
       } catch (err) {
+        if (err.status >= 400 && err.status < 500) pendingScamRun = null;
         if (err.message !== "PIN_REQUIRED" && err.message !== "UNAUTHORIZED") {
           renderErrorCard(slot, err.message);
         } else {
@@ -3297,13 +3870,21 @@
     try {
       var pages = await apiCall("GET", "/demo/pages", undefined, false);
       cachedPages = pages || [];
-      renderPages(pages);
     } catch (err) {
       renderErrorCard(document.getElementById("shop-result"), err.message);
     }
 
+    await loadShopListings();
+
     var initialHash = (window.location.hash || "").replace(/^#/, "");
     switchScreen(initialHash || "ask", !initialHash);
+    var checkoutId = params.get("checkout");
+    if (!isMock && initialHash === "shop" && /^dw_[a-f0-9]{36}$/.test(checkoutId || "")) {
+      var resultHost = document.getElementById("shop-result");
+      clearNode(resultHost);
+      resultHost.appendChild(renderRazorpayPayment({ transaction_id: checkoutId, status: "PENDING",
+        detail: "Checking the agent's Test Mode payment" }));
+    }
 
     pollFeed();
     pollScoreboard();

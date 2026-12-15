@@ -1,13 +1,33 @@
 {
   "soundzone": {
     "sz-aeropulse-studio": 249900,
-    "sz-aeropulse-bassmax": 249900
+    "sz-aeropulse-bassmax": 249900,
+    "sz-aerobook-14": 4599900,
+    "sz-aerobook-ultra": 7299900,
+    "sz-nova-5g": 1799900,
+    "sz-mechkey-k1": 229900,
+    "sz-chrono-fit": 249900,
+    "sz-vision-43": 2899900
   },
   "beatmart": {
     "bm-vibecraft-pro": 279900,
-    "bm-vibecraft-studio-anc": 279900
+    "bm-vibecraft-studio-anc": 279900,
+    "bm-probook-slim": 5499900,
+    "bm-workstation-pro": 8499900,
+    "bm-pulse-phone": 1949900,
+    "bm-viewpro-24": 1199900,
+    "bm-stride-run": 179900,
+    "bm-nomad-pack": 149900,
+    "bm-cotton-tee": 79900,
+    "bm-coolsmart-260": 2499900,
+    "bm-washpro-7kg": 2199900,
+    "bm-basmati-5kg": 44900,
+    "bm-fresh-milk-1l": 6500,
+    "bm-veggie-basket": 24900,
+    "bm-pantry-pack": 49900
   },
   "megadeals": {
-    "md-echowave-lite": 199900
+    "md-echowave-lite": 199900,
+    "md-megabook-x": 3999900
   }
 }

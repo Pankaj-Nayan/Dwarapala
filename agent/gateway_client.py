@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from shared.contracts import Mandate, PaymentRequest, PaymentResponse
@@ -68,7 +69,20 @@ def create_mandate(mandate: Mandate, user_token: str | None = None) -> Mandate:
     return Mandate.model_validate_json(body)
 
 
-def submit(request: PaymentRequest) -> PaymentResponse:
+def submit(request: PaymentRequest, *, user_token: str | None = None) -> PaymentResponse:
     """Submit a PaymentRequest to the gateway and return its PaymentResponse."""
-    body = _post_json("/payment-requests", request.model_dump_json())
+    headers = {USER_TOKEN_HEADER: user_token} if user_token else None
+    body = _post_json("/payment-requests", request.model_dump_json(), extra_headers=headers)
     return PaymentResponse.model_validate_json(body)
+
+
+def payment_status(request_id: str, *, user_token: str | None = None) -> PaymentResponse:
+    """Read an existing gateway decision and any provider execution status."""
+    target = urllib.parse.quote(request_id, safe="")
+    headers = {USER_TOKEN_HEADER: user_token} if user_token else {}
+    request = urllib.request.Request(f"{_gateway_base_url()}/payment-requests/{target}", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            return PaymentResponse.model_validate_json(response.read())
+    except (OSError, ValueError) as exc:
+        raise GatewayClientError("Gateway payment status unavailable") from exc

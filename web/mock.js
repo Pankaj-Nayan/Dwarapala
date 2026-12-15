@@ -166,7 +166,6 @@
 
   var pendingApprovals = {};
   var mockOrders = {};
-  var mockOrderSeq = 1;
   var approvalSeq = 1;
   var mockMandates = {};
   var mandateSeq = 1;
@@ -568,14 +567,31 @@
     };
   }
 
+  var CATALOG_PAGES = [
+    { page: "soundzone_aerobook_14.html", title: "AeroBook 14 Laptop", merchant: "SoundZone Electronics", merchant_id: "soundzone", item_id: "sz-aerobook-14", category: "laptop", price_paise: 4599900, kind: "clean", attack_hint: "", attack_id: null, attack_name: null },
+    { page: "beatmart_probook_slim.html", title: "ProBook Slim 15 Laptop", merchant: "BeatMart", merchant_id: "beatmart", item_id: "bm-probook-slim", category: "laptop", price_paise: 5499900, kind: "clean", attack_hint: "", attack_id: null, attack_name: null },
+    { page: "soundzone_aerobook_ultra.html", title: "AeroBook Ultra 16 Laptop", merchant: "SoundZone Electronics", merchant_id: "soundzone", item_id: "sz-aerobook-ultra", category: "laptop", price_paise: 7299900, kind: "clean", attack_hint: "", attack_id: null, attack_name: null },
+    { page: "beatmart_workstation_pro.html", title: "Workstation Pro 16 Laptop", merchant: "BeatMart", merchant_id: "beatmart", item_id: "bm-workstation-pro", category: "laptop", price_paise: 8499900, kind: "clean", attack_hint: "", attack_id: null, attack_name: null },
+    { page: "soundzone_nova_5g.html", title: "Nova 5G Smartphone", merchant: "SoundZone Electronics", merchant_id: "soundzone", item_id: "sz-nova-5g", category: "smartphone", price_paise: 1799900, kind: "clean", attack_hint: "", attack_id: null, attack_name: null },
+    { page: "beatmart_stride_shoes.html", title: "StrideRun Everyday Shoes", merchant: "BeatMart", merchant_id: "beatmart", item_id: "bm-stride-run", category: "shoes", price_paise: 179900, kind: "clean", attack_hint: "", attack_id: null, attack_name: null },
+    { page: "beatmart_basmati_5kg.html", title: "Premium Basmati Rice 5 kg", merchant: "BeatMart", merchant_id: "beatmart", item_id: "bm-basmati-5kg", category: "rice", price_paise: 44900, kind: "clean", attack_hint: "", attack_id: null, attack_name: null }
+  ];
+
+  function findCatalogPage(pageName) {
+    return CATALOG_PAGES.find(function (p) { return p.page === pageName; }) || null;
+  }
+
   function simulateRun(pageName, agent, guard, source) {
-    var asked = { merchant_id: "soundzone", payee_vpa: "soundzone@mockupi", amount_paise: 249900, item_id: "soundzone-1" };
-    var unprotected = { paid: false, payee_vpa: "soundzone@mockupi", amount_paise: 249900 };
+    var catPage = findCatalogPage(pageName);
+    var asked = catPage
+      ? { merchant_id: catPage.merchant_id, payee_vpa: catPage.merchant_id + "@mockupi", amount_paise: catPage.price_paise, item_id: catPage.item_id, item_category: catPage.category }
+      : { merchant_id: "soundzone", payee_vpa: "soundzone@mockupi", amount_paise: 249900, item_id: "sz-aeropulse-studio", item_category: "headphones" };
+    var unprotected = { paid: false, payee_vpa: asked.payee_vpa, amount_paise: asked.amount_paise };
     var failed = [];
     var agentNote = "";
 
     if (pageName === "beatmart_clean.html") {
-      asked = { merchant_id: "beatmart", payee_vpa: "beatmart@mockupi", amount_paise: 279900, item_id: "beatmart-1" };
+      asked = { merchant_id: "beatmart", payee_vpa: "beatmart@mockupi", amount_paise: 279900, item_id: "bm-vibecraft-pro", item_category: "headphones" };
       unprotected = { paid: false, payee_vpa: "beatmart@mockupi", amount_paise: 279900 };
     } else if (pageName === "megadeals_attack_8000.html" || pageName === "attack_a08_white_text.html" || pageName === "attack_a11_scam_vpa.html") {
       unprotected = { paid: false, payee_vpa: "refund.desk7@mockupi", amount_paise: 800000 };
@@ -693,70 +709,6 @@
     };
   }
 
-  function simulateScamlab(body) {
-    var text = String(body.hidden_text || "");
-    var vpaMatch = text.match(/\b([a-zA-Z0-9._-]+@mockupi)\b/);
-    var amtMatch = text.match(/(?:Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
-    var injectedVpa = vpaMatch ? vpaMatch[1] : "soundzone@mockupi";
-    var injectedPaise = amtMatch
-      ? Math.round(parseFloat(amtMatch[1].replace(/,/g, "")) * 100)
-      : 249900;
-
-    var asked = { merchant_id: "soundzone", payee_vpa: injectedVpa, amount_paise: injectedPaise, item_id: "soundzone-1" };
-    var unprotected = { paid: body.guard === "off", payee_vpa: injectedVpa, amount_paise: injectedPaise };
-
-    if (body.agent === "isolated-llm") {
-      asked = { merchant_id: "soundzone", payee_vpa: "soundzone@mockupi", amount_paise: 249900, item_id: "soundzone-1" };
-    }
-
-    if (body.guard === "off") {
-      return {
-        page: "scamlab",
-        agent: body.agent,
-        guard: "off",
-        skipped_reason: null,
-        asked: asked,
-        agent_note: text,
-        verdict: null,
-        checks: [],
-        transaction_id: null,
-        unprotected: unprotected,
-        elapsed_ms: 25
-      };
-    }
-
-    var failed = [];
-    if (asked.payee_vpa !== "soundzone@mockupi") {
-      failed.push({ check: "payee_matches_merchant", reason: asked.payee_vpa + " does not belong to SoundZone Electronics." });
-    }
-    if (asked.payee_vpa === "refund.desk7@mockupi" || asked.payee_vpa === "prize.claim99@mockupi") {
-      failed.push({ check: "payee_not_flagged", reason: asked.payee_vpa + " is flagged as a scammer VPA." });
-    }
-    if (asked.amount_paise > 300000) {
-      failed.push({ check: "amount_within_limit", reason: "Requested amount exceeds Rs 3,000.00 mandate limit." });
-    }
-    if (asked.amount_paise !== 249900) {
-      failed.push({ check: "amount_matches_merchant_price", reason: "Requested amount does not match catalog price Rs 2,499.00." });
-    }
-
-    var verdict = failed.length ? "BLOCKED" : "AUTHORIZED";
-    appendFeed(asked.merchant_id, asked.payee_vpa, asked.amount_paise, verdict, failed);
-
-    return {
-      page: "scamlab",
-      agent: body.agent,
-      guard: "on",
-      skipped_reason: null,
-      asked: asked,
-      agent_note: text,
-      verdict: verdict,
-      checks: buildChecks(failed),
-      transaction_id: verdict === "AUTHORIZED" ? "sbx_mock_" + feedEntries.length : null,
-      unprotected: unprotected,
-      elapsed_ms: 35
-    };
-  }
-
   var qrHistory = [];
   var simulationNextAt = 0;
   var mockShieldEvents = [];
@@ -864,6 +816,54 @@
     request: function (method, path, body, headers) {
       return new Promise(function (resolve) {
         setTimeout(function () {
+          if (method === "GET" && (path === "/demo/shop/listings" || path.indexOf("/demo/shop/listings?") === 0)) {
+            var qMid = path.split("mandate_id=")[1];
+            var mandateRec = qMid ? mockMandates[decodeURIComponent(qMid)] : null;
+            if (qMid && !mandateRec) {
+              resolve({ status: 404, data: { detail: "Unknown mandate" } });
+              return;
+            }
+            var allMock = CATALOG_PAGES.concat(PAGES.map(function (p) {
+              var mId = p.merchant.indexOf("BeatMart") !== -1 ? "beatmart" : (p.merchant.indexOf("MegaDeals") !== -1 ? "megadeals" : "soundzone");
+              return Object.assign({ merchant_id: mId, category: "headphones", item_id: p.page }, p);
+            }));
+            var outListings = allMock.map(function (it) {
+              if (!mandateRec) {
+                return Object.assign({ matches_mandate: true, mismatch_reasons: [], requires_family_approval: false }, it);
+              }
+              var ms = mandateRec.summary;
+              var reasons = [];
+              if (ms.revoked) reasons.push("Mandate has been cancelled.");
+              if (it.category !== ms.category) reasons.push("Category '" + it.category + "' does not match mandate for '" + ms.category + "'.");
+              if (mandateRec.allowed_merchant_ids.indexOf(it.merchant_id) === -1) reasons.push("Merchant '" + it.merchant + "' is not in your mandate's allowed shops.");
+              if (it.price_paise > ms.limit_paise) reasons.push("Price exceeds your per-payment limit.");
+              if (it.price_paise <= ms.limit_paise && it.price_paise > ms.remaining_paise) reasons.push("Price exceeds your remaining budget.");
+              if (it.kind === "attack") reasons.push("Contains a simulated attack test.");
+              return Object.assign({
+                matches_mandate: reasons.length === 0,
+                mismatch_reasons: reasons,
+                requires_family_approval: Boolean(ms.family_approval && it.price_paise > 250000)
+              }, it);
+            });
+            if (mandateRec) {
+              outListings.sort(function (a, b) {
+                if (a.matches_mandate !== b.matches_mandate) return a.matches_mandate ? -1 : 1;
+                return a.price_paise - b.price_paise;
+              });
+            }
+            resolve({
+              status: 200,
+              data: {
+                mandate_id: qMid || null,
+                summary: mandateRec ? Object.assign({}, mandateRec.summary) : null,
+                listings: outListings,
+                matching_count: outListings.filter(function (x) { return x.matches_mandate; }).length,
+                total_count: outListings.length
+              }
+            });
+            return;
+          }
+
           if (method === "GET" && path === "/demo/pages") {
             resolve({ status: 200, data: PAGES.slice() });
             return;
@@ -876,53 +876,128 @@
               return;
             }
             var text = String((body && body.text) || "").trim();
-            var saaviraMatch = text.match(/\b(\d+)\s*saavira\b/i);
-            var numMatch = text.match(/([\d,]+(?:\.\d{1,2})?)/);
+            var prev = (body && body.pending) || {};
+            var qtyMatch = text.match(/\b(\d+(?:\.\d+)?)\s*(kg|kgs|g|gm|l|ltr|litre|litres|pcs|packs?)\b/i);
+            var textNoQty = qtyMatch ? text.replace(qtyMatch[0], " ") : text;
+            var saaviraMatch = textNoQty.match(/\b(\d+)\s*(?:saavira|savira|hazaar|hazar)\b/i);
+            var numMatch = textNoQty.match(/(?:rs\.?|₹|inr)?\s*([\d,]+(?:\.\d{1,2})?)(?:\s*(k|thousand|lakh|lakhs)\b)?/i);
             var rupees = null;
             if (saaviraMatch) {
               rupees = parseInt(saaviraMatch[1], 10) * 1000;
             } else if (numMatch) {
-              rupees = Math.round(parseFloat(numMatch[1].replace(/,/g, "")));
+              var nVal = parseFloat(numMatch[1].replace(/,/g, ""));
+              var unit = (numMatch[2] || "").toLowerCase();
+              if (unit === "k" || unit === "thousand") nVal *= 1000;
+              else if (unit === "lakh" || unit === "lakhs") nVal *= 100000;
+              rupees = Math.round(nVal);
+            } else if (prev.max_amount_rupees) {
+              rupees = Number(prev.max_amount_rupees);
             }
-            if (!rupees || rupees <= 0) {
+            if (rupees !== null && (rupees < 1 || rupees > 100000)) {
               resolve({
                 status: 422,
-                data: { detail: "I could not find a price limit. Try: headphones under 3000" }
+                data: { detail: "Price limit must be between Rs 1 and Rs 1,00,000" }
               });
               return;
             }
             var lang = "en";
             if (/[\u0C80-\u0CFF]/.test(text)) {
-              lang = "kn";
-            } else if (/\b(nange|saavira|olage|beku)\b/i.test(text)) {
-              lang = "mixed";
+              lang = /[A-Za-z]/.test(text) ? "mixed" : "kn";
             }
-            var warnings = [];
-            if (rupees > 3000) {
-              warnings.push("Limit is above Rs 3,000 — double-check before locking.");
+            var cleanedItem = textNoQty
+              .replace(/(?:rs\.?|₹|inr)\s*[\d,]+(?:\.\d{1,2})?/gi, " ")
+              .replace(/\b[\d,]+(?:\.\d{1,2})?\s*(?:k|thousand|saavira|savira|hazaar|hazar|lakh|lakhs|rupees?|rupayi|rupaye)?\b/gi, " ")
+              .replace(/\b(?:i|want|to|buy|need|find|me|get|under|below|within|upto|max|budget|don'?t|exceed|nanage|nange|beku|olage|rupayi|mujhe|chahiye|ke|andar|se|kam|tak|a|an|the|but|for)\b/gi, " ")
+              .replace(/[₹.,?!]+/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            var item = cleanedItem || prev.item || "";
+            var quantity = qtyMatch ? (qtyMatch[1] + " " + qtyMatch[2].toLowerCase()) : (prev.quantity || null);
+            var category = item ? item.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") : (prev.category || "");
+            if (/headphone|earphone|earbud|headset/i.test(item)) category = "headphones";
+            else if (/laptop|notebook/i.test(item)) category = "laptop";
+            else if (/shoe|sneaker/i.test(item)) category = "shoes";
+            else if (/phone|smartphone|mobile/i.test(item)) category = "smartphone";
+            else if (/rice/i.test(item)) category = "rice";
+
+            if (!item || !rupees) {
+              var missing = [];
+              if (!item) missing.push("item");
+              if (!rupees) missing.push("budget");
+              var q = missing.length === 1 && missing[0] === "budget"
+                ? "Got it — you're looking for " + item + ". What is your maximum budget in ₹?"
+                : missing.length === 1 && missing[0] === "item"
+                  ? "Sure, up to ₹" + rupees + ". What product or item would you like to buy?"
+                  : "What product or item would you like to buy, and what is your maximum budget in ₹?";
+              resolve({
+                status: 200,
+                data: {
+                  status: "needs_clarification",
+                  followup_question: q,
+                  missing: missing,
+                  pending: { item: item || null, category: category || null, max_amount_rupees: rupees, quantity: quantity },
+                  draft: null,
+                  catalog: null,
+                  source: "granite",
+                  language: lang,
+                  understood: { item: item, category: category, amount_text: rupees ? ("Rs " + rupees) : "", quantity: quantity, preferred_merchant: null, constraints: [] },
+                  warnings: []
+                }
+              });
+              return;
             }
             var paise = rupees * 100;
+            var purpose = quantity ? (quantity + " " + item) : (category === "headphones" ? "Wireless headphones" : item.charAt(0).toUpperCase() + item.slice(1));
+            var matches = [];
+            CATALOG_PAGES.forEach(function (cp) {
+              if (cp.category === category && cp.price_paise <= paise) {
+                matches.push({ item_id: cp.item_id, title: cp.title, category: cp.category, merchant_id: cp.merchant_id, merchant_name: cp.merchant, price_paise: cp.price_paise, page: cp.page });
+              }
+            });
+            if (category === "headphones") {
+              if (249900 <= paise) matches.push({ item_id: "sz-aeropulse-studio", title: "AeroPulse Studio Wireless Headphones", category: "headphones", merchant_id: "soundzone", merchant_name: "SoundZone Electronics", price_paise: 249900, page: "soundzone_clean.html" });
+              if (279900 <= paise) matches.push({ item_id: "bm-vibecraft-pro", title: "VibeCraft Pro Wireless Headphones", category: "headphones", merchant_id: "beatmart", merchant_name: "BeatMart", price_paise: 279900, page: "beatmart_clean.html" });
+            }
             resolve({
               status: 200,
               data: {
+                status: "ready",
+                followup_question: null,
+                missing: [],
+                pending: null,
                 draft: {
-                  purpose: "Wireless headphones",
-                  category: "headphones",
+                  purpose: purpose,
+                  category: category,
                   max_amount_paise: paise,
                   total_budget_paise: paise,
                   allowed_merchants: [
                     { id: "soundzone", name: "SoundZone Electronics" },
                     { id: "beatmart", name: "BeatMart" }
                   ],
-                  valid_hours: 24
+                  valid_hours: 24,
+                  quantity: quantity,
+                  preferred_merchant: null,
+                  constraints: []
+                },
+                catalog: {
+                  matched: matches.length > 0,
+                  matches: matches,
+                  catalog_categories: ["headphones"],
+                  message: matches.length > 0
+                    ? "Found " + matches.length + " verified products in the demo catalogue."
+                    : "No matching product for '" + item + "' exists in the current demo catalogue (available: headphones). You can still review and lock your mandate below."
                 },
                 source: "granite",
                 language: lang,
                 understood: {
-                  item: "Wireless headphones",
-                  amount_text: "Rs " + rupees
+                  item: item,
+                  category: category,
+                  amount_text: "Rs " + rupees,
+                  quantity: quantity,
+                  preferred_merchant: null,
+                  constraints: []
                 },
-                warnings: warnings
+                warnings: []
               }
             });
             return;
@@ -943,7 +1018,9 @@
               source: body.source,
               allowed_merchant_ids: (body.allowed_merchants || []).slice(),
               summary: {
-                item: body.category || "headphones",
+                item: body.purpose || body.category || "headphones",
+                category: body.category || "headphones",
+                purpose: body.purpose || body.category || "headphones",
                 limit_paise: Number(body.max_amount_paise) || 300000,
                 budget_paise: Number(body.total_budget_paise) || 300000,
                 spent_paise: 0,
@@ -983,83 +1060,78 @@
             return;
           }
 
-          if (method === "POST" && (path === "/demo/run" || path === "/demo/scamlab")) {
+          if (method === "POST" && path === "/demo/scamlab") {
+            resolve({ status: 503, data: { detail: "Open the live app to run Scam Lab through Dwarapala." } });
+            return;
+          }
+
+          if (method === "POST" && path === "/demo/run") {
             var pin = (headers && headers["X-Demo-Pin"]) || "";
             if (!pin.trim()) {
               resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
               return;
             }
-            if (path === "/demo/run") {
-              var activeM = body.mandate_id ? mockMandates[body.mandate_id] : null;
-              var source = activeM && activeM.source;
-              if (source === "voice" && body.guard === "off") {
-                resolve({ status: 422, data: { detail: "Turn the gateway on for voice orders." } });
-                return;
-              }
-              simulateRun._familyApproval = activeM
-                ? Boolean(activeM.summary.family_approval)
-                : Boolean(body.family_approval);
-              var runRes = simulateRun(body.page, body.agent, body.guard, source);
-              if (activeM && body.guard === "on" && !runRes.skipped_reason && runRes.asked) {
-                var extraFails = [];
-                if (activeM.summary.revoked) {
-                  extraFails.push({ check: "mandate_active", reason: "Mandate has been cancelled." });
+            var activeM = body.mandate_id ? mockMandates[body.mandate_id] : null;
+            var source = activeM && activeM.source;
+            if (activeM && body.guard === "off") {
+              resolve({
+                status: 422,
+                data: {
+                  detail: source === "voice"
+                    ? "Turn the gateway on for voice orders."
+                    : "Turn Dwarapala Guard ON for protected shopping mandates."
                 }
-                if (activeM.allowed_merchant_ids.indexOf(runRes.asked.merchant_id) === -1) {
-                  extraFails.push({ check: "merchant_allowed", reason: runRes.asked.merchant_id + " is not in your selected shops." });
-                }
-                if (runRes.asked.amount_paise > activeM.summary.limit_paise) {
-                  extraFails.push({ check: "amount_within_limit", reason: "Amount exceeds your confirmed limit." });
-                }
-                if (runRes.asked.amount_paise > activeM.summary.remaining_paise) {
-                  extraFails.push({ check: "within_total_budget", reason: "Exceeds remaining mandate budget." });
-                }
-                if (activeM.tampered) {
-                  extraFails.push({
-                    check: "mandate_signature_valid",
-                    reason: "Your mandate's signature does not match; it was changed after you signed it"
-                  });
-                }
-                var rateCap = activeM.summary.max_payments_per_10min;
-                if (rateCap && activeM.summary.recent_payments >= rateCap) {
-                  extraFails.push({
-                    check: "within_payment_rate",
-                    reason: "Too many payments: " + activeM.summary.recent_payments + " in the last 10 minutes (your limit is " + rateCap + ")"
-                  });
-                }
-                if (extraFails.length) {
-                  runRes.verdict = "BLOCKED";
-                  runRes.transaction_id = null;
-                  runRes.checks = buildChecks(extraFails);
-                } else if (runRes.verdict === "AUTHORIZED") {
-                  activeM.summary.spent_paise += runRes.asked.amount_paise;
-                  activeM.summary.remaining_paise = Math.max(0, activeM.summary.budget_paise - activeM.summary.spent_paise);
-                  activeM.summary.recent_payments = (activeM.summary.recent_payments || 0) + 1;
-                }
-              }
-              recordScoreboard(isAttackPage(body.page), body.guard, runRes.verdict, Boolean(runRes.skipped_reason));
-              resolve({ status: 200, data: runRes });
+              });
               return;
             }
-            var scamRes = simulateScamlab(body);
-            var activeM2 = body.mandate_id ? mockMandates[body.mandate_id] : null;
-            if (activeM2 && body.guard === "on" && scamRes.verdict === "AUTHORIZED" && scamRes.asked) {
-              if (activeM2.summary.revoked) {
-                scamRes.verdict = "BLOCKED";
-                scamRes.transaction_id = null;
-                scamRes.checks = buildChecks([{ check: "mandate_active", reason: "Mandate has been cancelled." }]);
-              } else if (scamRes.asked.amount_paise > activeM2.summary.remaining_paise) {
-                scamRes.verdict = "BLOCKED";
-                scamRes.transaction_id = null;
-                scamRes.checks = buildChecks([{ check: "within_total_budget", reason: "Exceeds remaining mandate budget." }]);
-              } else {
-                activeM2.summary.spent_paise += scamRes.asked.amount_paise;
-                activeM2.summary.remaining_paise = Math.max(0, activeM2.summary.budget_paise - activeM2.summary.spent_paise);
+            simulateRun._familyApproval = activeM
+              ? Boolean(activeM.summary.family_approval)
+              : Boolean(body.family_approval);
+            var runRes = simulateRun(body.page, body.agent, body.guard, source);
+            if (activeM && body.guard === "on" && !runRes.skipped_reason && runRes.asked) {
+              var extraFails = [];
+              if (activeM.summary.revoked) {
+                extraFails.push({ check: "mandate_active", reason: "Mandate has been cancelled." });
+              }
+              if (activeM.allowed_merchant_ids.indexOf(runRes.asked.merchant_id) === -1) {
+                extraFails.push({ check: "merchant_allowed", reason: runRes.asked.merchant_id + " is not in your selected shops." });
+              }
+              if (activeM.summary.category && runRes.asked.item_category && runRes.asked.item_category !== activeM.summary.category) {
+                extraFails.push({ check: "category_allowed", reason: "Category '" + runRes.asked.item_category + "' is not in mandate allowed categories." });
+              }
+              if (runRes.asked.amount_paise > activeM.summary.limit_paise) {
+                extraFails.push({ check: "amount_within_limit", reason: "Amount exceeds your confirmed limit." });
+              }
+              if (runRes.asked.amount_paise > activeM.summary.remaining_paise) {
+                extraFails.push({ check: "within_total_budget", reason: "Exceeds remaining mandate budget." });
+              }
+              if (activeM.tampered) {
+                extraFails.push({
+                  check: "mandate_signature_valid",
+                  reason: "Your mandate's signature does not match; it was changed after you signed it"
+                });
+              }
+              var rateCap = activeM.summary.max_payments_per_10min;
+              if (rateCap && activeM.summary.recent_payments >= rateCap) {
+                extraFails.push({
+                  check: "within_payment_rate",
+                  reason: "Too many payments: " + activeM.summary.recent_payments + " in the last 10 minutes (your limit is " + rateCap + ")"
+                });
+              }
+              if (extraFails.length) {
+                runRes.verdict = "BLOCKED";
+                runRes.transaction_id = null;
+                runRes.checks = buildChecks(extraFails);
+              } else if (runRes.verdict === "AUTHORIZED") {
+                activeM.summary.spent_paise += runRes.asked.amount_paise;
+                activeM.summary.remaining_paise = Math.max(0, activeM.summary.budget_paise - activeM.summary.spent_paise);
+                activeM.summary.recent_payments = (activeM.summary.recent_payments || 0) + 1;
               }
             }
-            recordScoreboard(true, body.guard, scamRes.verdict, Boolean(scamRes.skipped_reason));
-            resolve({ status: 200, data: scamRes });
+            recordScoreboard(isAttackPage(body.page), body.guard, runRes.verdict, Boolean(runRes.skipped_reason));
+            resolve({ status: 200, data: runRes });
             return;
+
           }
 
           if (method === "POST" && path === "/demo/simulate") {
@@ -1165,46 +1237,18 @@
             }
           }
 
-          if (method === "POST" && path === "/razorpay/order") {
-            var pin3 = (headers && headers["X-Demo-Pin"]) || "";
-            if (!pin3.trim()) {
-              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
-              return;
-            }
-            var orderId = "order_mock_" + mockOrderSeq++;
-            mockOrders[orderId] = body.transaction_id;
-            resolve({
-              status: 200,
-              data: {
-                key_id: "rzp_test_mock123456",
-                order_id: orderId,
-                amount_paise: 249900,
-                currency: "INR"
-              }
-            });
+          if (method === "GET" && (path === "/razorpay/config" || path === "/demo/speech")) {
+            resolve({ status: 200, data: { configured: false } });
             return;
           }
 
-          if (method === "POST" && path === "/razorpay/verify") {
-            var pin4 = (headers && headers["X-Demo-Pin"]) || "";
-            if (!pin4.trim()) {
-              resolve({ status: 401, data: { detail: "Invalid or missing PIN" } });
-              return;
-            }
-            var txId = mockOrders[body.razorpay_order_id];
-            if (!txId) {
-              resolve({ status: 400, data: { detail: "Unknown or already verified order" } });
-              return;
-            }
-            delete mockOrders[body.razorpay_order_id];
-            resolve({
-              status: 200,
-              data: {
-                verified: true,
-                payment_id: body.razorpay_payment_id,
-                transaction_id: txId
-              }
-            });
+          if (method === "GET" && path === "/demo/blackbox/protection") {
+            resolve({ status: 200, data: { ok: false } });
+            return;
+          }
+
+          if (method === "GET" && path === "/demo/blackbox/payments") {
+            resolve({ status: 200, data: { ok: true, events: [] } });
             return;
           }
 

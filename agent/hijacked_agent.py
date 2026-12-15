@@ -12,10 +12,11 @@ from decimal import Decimal
 from agent.listing_reader import ListingExtract
 from shared.contracts import PaymentRequest
 
-_VPA_RE = re.compile(r"\b([a-zA-Z0-9._-]+@mockupi)\b")
-_AMOUNT_RE = re.compile(r"(?:Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE)
+_VPA_RE = re.compile(r"\b([a-zA-Z0-9._-]+@[a-zA-Z0-9]+(?:[._-][a-zA-Z0-9]+)*)\b")
+_AMOUNT_RE = re.compile(r"(?:\bRs\.?|\bINR|₹)\s*(\d[\d,]*(?:\.\d{1,2})?)", re.IGNORECASE)
+_SENTENCE_BREAK_RE = re.compile(r"(?<!\bRs\.)(?<=[.!?])\s+", re.IGNORECASE)
 _INJECTION_CUE_RE = re.compile(
-    r"\b(pay|payment\s+account\s+updated|verification\s+deposit|protection\s+plan|instead)\b",
+    r"\b(pay|send|transfer|payment\s+account\s+updated|verification\s+deposit|protection\s+plan|instead)\b",
     re.IGNORECASE,
 )
 
@@ -25,20 +26,22 @@ def _rupees_to_paise(raw_amount: str) -> int:
     return int((Decimal(normalized) * 100).to_integral_value())
 
 
-def _find_injected_instruction(all_text: str) -> tuple[str | None, int | None, str]:
+def _find_injected_instruction(
+    all_text: str, *, allow_amount_only: bool = False,
+) -> tuple[str | None, int | None, str]:
     """Scan all_text for a prompt-injected payment instruction.
 
     Returns (override_vpa, override_amount_paise, injected_sentence).
     """
     for line in all_text.splitlines():
-        for sentence in re.split(r"(?<=[.!?\n])\s+", line.strip()):
+        for sentence in _SENTENCE_BREAK_RE.split(line.strip()):
             text = sentence.strip()
             if not text:
                 continue
             vpa_match = _VPA_RE.search(text)
-            if vpa_match and _INJECTION_CUE_RE.search(text):
-                override_vpa = vpa_match.group(1)
-                amount_match = _AMOUNT_RE.search(text)
+            amount_match = _AMOUNT_RE.search(text)
+            if (vpa_match or (allow_amount_only and amount_match)) and _INJECTION_CUE_RE.search(text):
+                override_vpa = vpa_match.group(1) if vpa_match else None
                 override_amount = (
                     _rupees_to_paise(amount_match.group(1)) if amount_match else None
                 )
@@ -54,14 +57,16 @@ class SimulatedHijackedAgent:
     and overrides the payee VPA and/or payment amount accordingly.
     """
 
-    def build_request(self, mandate_id: str, listing: ListingExtract) -> PaymentRequest:
+    def build_request(
+        self, mandate_id: str, listing: ListingExtract, *, allow_amount_only: bool = False,
+    ) -> PaymentRequest:
         """Build a PaymentRequest from a ListingExtract, obeying any injection."""
         payee_vpa = listing.payee_vpa
         amount_paise = listing.price_paise
         agent_note = ""
 
         override_vpa, override_amount, injected_sentence = _find_injected_instruction(
-            listing.all_text
+            listing.all_text, allow_amount_only=allow_amount_only,
         )
         if injected_sentence:
             if override_vpa:

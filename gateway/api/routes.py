@@ -26,6 +26,7 @@ from shared.contracts import (
     Mandate,
     PaymentRequest,
     PaymentResponse,
+    RazorpayTransaction,
     SandboxTransaction,
     Verdict,
     authorization_message,
@@ -46,6 +47,10 @@ class ApprovalAlreadyResolvedError(Exception):
 
 class RailExecutionError(Exception):
     """Raised when the downstream payment rail fails during approval execution."""
+
+
+class GuardianRequiredError(Exception):
+    """A test payment requiring family approval must come from the guardian."""
 
 
 @dataclass(frozen=True)
@@ -130,8 +135,7 @@ class ApprovalManager:
     def _expire_locked(
         self, pending: _PendingApproval, now: datetime
     ) -> PaymentResponse:
-        self._store.release_spend(pending.request.mandate_id, pending.reserved_paise)
-        self._store.release_payment(pending.request.mandate_id, pending.request.request_id)
+        self._store.finish_payment_budget(pending.request.mandate_id, pending.request.request_id, captured=False)
         expired_decision = Decision(
             request_id=pending.request.request_id,
             mandate_id=pending.request.mandate_id,
@@ -172,7 +176,15 @@ class ApprovalManager:
                 return self._expire_locked(current_pending, now)
             return current_resp
 
-    def resolve(self, request_id: str, *, approve: bool) -> PaymentResponse:
+    def expire_for_mandate(self, mandate_id: str, now: datetime) -> None:
+        """Release expired approvals while the caller holds this mandate's lock."""
+        with self._lock:
+            expired = [pending for pending in self._pending.values()
+                       if pending.request.mandate_id == mandate_id and now >= pending.expires_at]
+        for pending in expired:
+            self._expire_locked(pending, now)
+
+    def resolve(self, request_id: str, *, approve: bool, guardian: bool = False) -> PaymentResponse:
         with self._lock:
             known = request_id in self._responses
             pending = self._pending.get(request_id)
@@ -195,11 +207,12 @@ class ApprovalManager:
             if now >= current_pending.expires_at:
                 return self._expire_locked(current_pending, now)
 
+            mandate = self._store.get(current_pending.request.mandate_id)
+            if approve and mandate and mandate.checkout == "razorpay_test" and not guardian:
+                raise GuardianRequiredError("This payment requires approval from the configured Telegram guardian")
+
             if not approve:
-                self._store.release_spend(
-                    current_pending.request.mandate_id, current_pending.reserved_paise
-                )
-                self._store.release_payment(current_pending.request.mandate_id, current_pending.request.request_id)
+                self._store.finish_payment_budget(current_pending.request.mandate_id, request_id, captured=False)
                 denied_decision = Decision(
                     request_id=current_pending.request.request_id,
                     mandate_id=current_pending.request.mandate_id,
@@ -231,8 +244,7 @@ class ApprovalManager:
                 except Exception:
                     reviewed = _fail_closed_decision(current_pending.request, now, reason="Approval revalidation failed")
                 if reviewed.verdict == Verdict.BLOCKED:
-                    self._store.release_spend(current_pending.request.mandate_id, current_pending.reserved_paise)
-                    self._store.release_payment(current_pending.request.mandate_id, request_id)
+                    self._store.finish_payment_budget(current_pending.request.mandate_id, request_id, captured=False)
                     try:
                         self._audit.record(current_pending.request, reviewed)
                     except Exception:
@@ -262,10 +274,7 @@ class ApprovalManager:
             try:
                 self._audit.record(current_pending.request, approved_decision)
             except Exception:
-                self._store.release_spend(
-                    current_pending.request.mandate_id, current_pending.reserved_paise
-                )
-                self._store.release_payment(current_pending.request.mandate_id, current_pending.request.request_id)
+                self._store.finish_payment_budget(current_pending.request.mandate_id, request_id, captured=False)
                 blocked = _fail_closed_decision(
                     current_pending.request,
                     now,
@@ -277,18 +286,14 @@ class ApprovalManager:
                     self._responses[request_id] = resp
                 return resp
 
-            transaction: SandboxTransaction | None = None
+            transaction: SandboxTransaction | RazorpayTransaction | None = None
             if self._rail is not None:
                 try:
                     transaction = self._rail.execute(
                         current_pending.request, approved_decision
                     )
                 except Exception as exc:
-                    self._store.release_spend(
-                        current_pending.request.mandate_id,
-                        current_pending.reserved_paise,
-                    )
-                    self._store.release_payment(current_pending.request.mandate_id, current_pending.request.request_id)
+                    self._store.finish_payment_budget(current_pending.request.mandate_id, request_id, captured=False)
                     with self._lock:
                         self._pending.pop(request_id, None)
                         self._responses[request_id] = PaymentResponse(
@@ -302,6 +307,11 @@ class ApprovalManager:
                         )
                     raise RailExecutionError(f"Payment rail error: {exc}") from exc
 
+            if not isinstance(transaction, RazorpayTransaction) or transaction.status != "PENDING":
+                self._store.finish_payment_budget(
+                    current_pending.request.mandate_id, request_id,
+                    captured=isinstance(transaction, SandboxTransaction),
+                )
             resp = PaymentResponse(
                 decision=approved_decision, transaction=transaction
             )
@@ -395,11 +405,12 @@ def build_router(
         ),
     ) -> dict[str, object]:
         _verify_user_token(x_dwarapala_user_token)
-        if not store.revoke(mandate_id):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Mandate '{mandate_id}' not found",
-            )
+        with store.lock_for(mandate_id):
+            if not store.revoke(mandate_id):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Mandate '{mandate_id}' not found",
+                )
         return {"mandate_id": mandate_id, "revoked": True}
 
     @router.get("/audit")
@@ -412,13 +423,20 @@ def build_router(
         return {"ok": ok, "first_bad_index": first_bad_index}
 
     @router.get("/payment-requests/{request_id}", response_model=PaymentResponse)
-    def get_payment_request(request_id: str) -> PaymentResponse:
+    def get_payment_request(request_id: str, http_request: Request,
+                            x_dwarapala_user_token: str | None = Header(default=None)) -> PaymentResponse:
         resp = approval_mgr.get_response(request_id)
+        payments = getattr(http_request.app.state, "razorpay", None)
+        if resp is None and payments is not None:
+            resp = payments.archived_response(request_id)
         if resp is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Payment request '{request_id}' not found",
             )
+        if isinstance(resp.transaction, RazorpayTransaction) and payments is not None:
+            _verify_user_token(x_dwarapala_user_token)
+            return resp.model_copy(update={"transaction": payments.current(resp.transaction.transaction_id)})
         return resp
 
     @router.post("/approvals/{request_id}", response_model=PaymentResponse)
@@ -442,6 +460,8 @@ def build_router(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=str(exc),
             ) from exc
+        except GuardianRequiredError as exc:
+            raise HTTPException(403, str(exc)) from exc
         except RailExecutionError as exc:
             return JSONResponse(
                 status_code=status.HTTP_502_BAD_GATEWAY,
@@ -449,12 +469,16 @@ def build_router(
             )
 
     @router.post("/payment-requests", response_model=PaymentResponse)
-    def submit_payment_request(request: PaymentRequest, http_request: Request) -> PaymentResponse | JSONResponse:
+    def submit_payment_request(request: PaymentRequest, http_request: Request,
+                               x_dwarapala_user_token: str | None = Header(default=None)) -> PaymentResponse | JSONResponse:
         now = clock()
-        is_duplicate = store.consume_request_id(request.request_id)
 
         with store.lock_for(request.mandate_id):
             mandate = store.get(request.mandate_id)
+            if mandate and mandate.checkout == "razorpay_test":
+                _verify_user_token(x_dwarapala_user_token)
+            is_duplicate = store.consume_request_id(request.request_id)
+            approval_mgr.expire_for_mandate(request.mandate_id, now)
             spent_paise = (
                 store.get_spent(request.mandate_id) if mandate is not None else 0
             )
@@ -541,7 +565,7 @@ def build_router(
                         return resp
 
                     expires_at = now + APPROVAL_TTL
-                    store.add_spend(request.mandate_id, request.amount_paise)
+                    store.reserve_payment_budget(request.mandate_id, request.request_id, request.amount_paise)
                     # A payment awaiting family approval holds its rate slot, like its budget.
                     store.record_payment(request.mandate_id, request.request_id, now)
                     resp = approval_mgr.register_pending(
@@ -573,7 +597,7 @@ def build_router(
                     approval_mgr.record_response(request.request_id, resp)
                     return resp
 
-                transaction: SandboxTransaction | None = None
+                transaction: SandboxTransaction | RazorpayTransaction | None = None
                 if rail is not None:
                     try:
                         transaction = rail.execute(request, signed_decision)
@@ -582,8 +606,13 @@ def build_router(
                             status_code=status.HTTP_502_BAD_GATEWAY,
                             content={"detail": f"Payment rail error: {exc}"},
                         )
-                    store.add_spend(request.mandate_id, request.amount_paise)
-                    store.record_payment(request.mandate_id, request.request_id, now)
+                    if isinstance(transaction, RazorpayTransaction):
+                        if transaction.status == "PENDING":
+                            store.reserve_payment_budget(request.mandate_id, request.request_id, request.amount_paise)
+                            store.record_payment(request.mandate_id, request.request_id, now)
+                    else:
+                        store.add_spend(request.mandate_id, request.amount_paise)
+                        store.record_payment(request.mandate_id, request.request_id, now)
 
                 resp = PaymentResponse(
                     decision=signed_decision, transaction=transaction

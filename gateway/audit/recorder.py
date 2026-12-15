@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Callable, Iterable
 from threading import Lock
 
 from pydantic import BaseModel, ConfigDict
@@ -42,16 +43,21 @@ class AuditRecord(BaseModel):
 
 
 class AuditRecorder:
-    """In-memory hash-chained decision log (the agent black box)."""
+    """Hash-chained decision log with optional durable append storage."""
 
-    def __init__(self) -> None:
+    def __init__(self, records: Iterable[AuditRecord] = (),
+                 persist: Callable[[int, str], None] | None = None) -> None:
         self._lock = Lock()
-        self._records: list[AuditRecord] = []
+        self._records = list(records)
+        self._persist = persist
+        self._writable = self.verify_chain()[0]
 
     def record(self, request: PaymentRequest, decision: Decision) -> AuditRecord:
         """Append a hash-chained record; tokens are stripped before storage."""
         sanitized_decision = decision.model_copy(update={"authorization_token": None})
         with self._lock:
+            if not self._writable:
+                raise RuntimeError("Cannot append to a broken audit chain")
             index = len(self._records)
             prev_hash = (
                 GENESIS_PREV_HASH if index == 0 else self._records[-1].record_hash
@@ -64,6 +70,8 @@ class AuditRecorder:
                 request=request,
                 decision=sanitized_decision,
             )
+            if self._persist:
+                self._persist(index, entry.model_dump_json())
             self._records.append(entry)
 
         _logger.info(
@@ -82,16 +90,16 @@ class AuditRecorder:
 
     def verify_chain(self) -> tuple[bool, int | None]:
         """Verify hash chain integrity; return (ok, first_bad_index)."""
-        with self._lock:
-            for i, rec in enumerate(self._records):
-                expected_prev = (
-                    GENESIS_PREV_HASH if i == 0 else self._records[i - 1].record_hash
-                )
-                if rec.index != i or rec.prev_hash != expected_prev:
-                    return (False, i)
-                expected_hash = _compute_record_hash(
-                    rec.prev_hash, rec.request, rec.decision
-                )
-                if rec.record_hash != expected_hash:
-                    return (False, i)
-        return (True, None)
+        return self.verify_snapshot(self.entries())
+
+    @staticmethod
+    def verify_snapshot(records: tuple[AuditRecord, ...]) -> tuple[bool, int | None]:
+        """Verify the same immutable snapshot a reader is about to use."""
+        prev_hash = GENESIS_PREV_HASH
+        for index, record in enumerate(records):
+            if record.index != index or record.prev_hash != prev_hash:
+                return False, index
+            if record.record_hash != _compute_record_hash(prev_hash, record.request, record.decision):
+                return False, index
+            prev_hash = record.record_hash
+        return True, None

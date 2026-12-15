@@ -18,7 +18,7 @@ from gateway.notifier import Notifier
 from gateway.passport import MandatePassport
 from gateway.rail import PaymentRail
 from shared.contracts import AUTH_SECRET_ENV
-from shared.contracts import PAYMENT_RATE_WINDOW_SECONDS
+from shared.contracts import PAYMENT_RATE_WINDOW_SECONDS, CHECK_NAMES, Verdict
 from gateway import policy
 
 USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
@@ -34,6 +34,7 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     notifier: Notifier | None = None,
     lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
+    audit: AuditRecorder | None = None,
 ) -> FastAPI:
     """Create and configure the Dwarapala gateway FastAPI application."""
     secret = os.environ.get(AUTH_SECRET_ENV, "")
@@ -55,9 +56,9 @@ def create_app(
         )
 
     registry = init_trusted_registry()
-    store = MandateStore()
+    audit = audit if audit is not None else AuditRecorder()
+    store = MandateStore(record.request.request_id for record in audit.entries())
     passport = MandatePassport()  # fresh ML-DSA-65 key pair per process, in memory only
-    audit = AuditRecorder()
     effective_clock = clock if clock is not None else _default_clock
 
     def revalidate(request, reserved):
@@ -67,8 +68,21 @@ def create_app(
         return policy.evaluate(request, mandate, facts,
             max(0, store.get_spent(request.mandate_id) - reserved), False, now,
             revoked=store.is_revoked(request.mandate_id),
-            recent_payments=max(0, store.count_payments_since(request.mandate_id, now - timedelta(seconds=PAYMENT_RATE_WINDOW_SECONDS)) - 1),
+            recent_payments=store.count_payments_since(request.mandate_id, now - timedelta(seconds=PAYMENT_RATE_WINDOW_SECONDS), exclude=request.request_id),
             signature_valid=passport.check(mandate, store.get_passport(request.mandate_id)).valid)
+
+    def revalidate_checkout(request):
+        held = store.payment_budget_hold(request.mandate_id, request.request_id)
+        mandate = store.get(request.mandate_id)
+        if held != request.amount_paise or not mandate or mandate.checkout != "razorpay_test":
+            return False
+        try:
+            decision = revalidate(request, held)
+            return (decision.verdict == Verdict.AUTHORIZED
+                    and tuple(check.check for check in decision.checks) == CHECK_NAMES
+                    and all(check.passed for check in decision.checks))
+        except Exception:
+            return False
 
     approvals = ApprovalManager(
         store=store,
@@ -86,6 +100,7 @@ def create_app(
     app.state.approvals = approvals
     app.state.notifier = notifier
     app.state.passport = passport
+    app.state.revalidate_checkout = revalidate_checkout
 
     app.include_router(
         build_router(

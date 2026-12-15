@@ -6,7 +6,7 @@
 
 **Core principle: AI can REQUEST payments; only deterministic code can AUTHORIZE them.**
 
-> All payments are **simulated** (`payment_sandbox/`). Razorpay is used in **test mode** only. No real money moves.
+> The default rail is the local sandbox. Mandates can opt into real Razorpay API calls in **Test Mode**. No real money moves.
 
 ---
 
@@ -97,17 +97,54 @@ python -c "import secrets;print(secrets.token_hex(32))"
 | `DWARAPALA_AGENT_MODEL` | no | Ollama model for agents/planner/translation (default `granite4.2:3b`) |
 | `DWARAPALA_GUARDIAN_MODEL` | no | Guardian model for the Shield (default `granite3-guardian:2b`) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GUARDIAN_CHAT_ID` | no | family approval on Telegram |
-| `RAZORPAY_KEY_ID` (`rzp_test_` only), `RAZORPAY_KEY_SECRET` | no | Razorpay test-mode checkout |
+| `RAZORPAY_KEY_ID` (`rzp_test_` only), `RAZORPAY_KEY_SECRET` | no | Razorpay Test Mode checkout |
+| `RAZORPAY_WEBHOOK_SECRET` | no | Test Mode webhook signing secret, separate from the API key secret |
+| `DWARAPALA_GRANITE_SPEECH_CLI` | no | Installed IBM `granite-speech` executable or absolute path |
 | `GATEWAY_URL` | no | where agents reach the gateway (default `http://127.0.0.1:8001`) |
 
 ### Start the server (Terminal 1)
-```powershell
-$env:DWARAPALA_AUTH_SECRET = "<first secret>"
-$env:DWARAPALA_USER_TOKEN  = "<second secret>"
-$env:DWARAPALA_ADMIN_TOKEN = "<third secret>"
-$env:DWARAPALA_DEMO_PIN    = "4826"
-uvicorn demo_server:create_demo_app --factory --port 8001
+
+Copy `.env.example` to `.env` if you do not already have one. Fill the four required security variables. The app reads the repository-root file before configuring FastAPI, and process settings take precedence. Keep provider credentials in that file or in your process environment.
+
+From the repository root in PowerShell, CMD or the IntelliJ terminal:
+
+```text
+.venv\Scripts\python.exe demo_server.py
 ```
+
+From any directory in PowerShell or CMD:
+
+```text
+C:\T\Dwarapala\.venv\Scripts\python.exe C:\T\Dwarapala\demo_server.py
+```
+
+The existing factory command still works from the repository root. Use `GATEWAY_URL` to match a custom port.
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn demo_server:create_demo_app --factory --port 8001
+```
+
+### Razorpay Test Mode and family approval
+
+In **Ask**, review the plan, opt the mandate into **Razorpay Test Mode**, and confirm it. Then buy through Shop Safe or request payment through Agent Door. After the gateway authorizes the request and the guardian approves if required, the server creates a single Razorpay order. Shop Safe opens Standard Checkout automatically. Agent Door returns a customer checkout URL when authentication is needed. Its `payment_status` tool reads the outcome by request ID. Reuse the same UUID when retrying an agent request, or check its status before proposing another purchase.
+
+Use an account that supports manual capture. Dwarapala requests manual capture per order and revalidates the signed mandate at capture time. The gateway validates the listing's demonstration UPI payee for policy, while Razorpay Checkout charges through the configured test merchant account. A pending order holds available budget, and only verified capture settles it. Test payment authentication still happens in Razorpay Checkout. The single-user demo uses its existing user token between its payment services and its PIN on the customer checkout endpoints.
+
+Configure a Test Mode webhook at `POST /razorpay/webhook` on your HTTPS deployment for `payment.authorized`, `payment.captured`, and `payment.failed`. Set the webhook signing secret in `RAZORPAY_WEBHOOK_SECRET`. Checkout signature verification and authenticated **Check payment status** also reconcile with Razorpay's API when webhooks are unavailable.
+
+Run one demo worker. Black Box decisions, provider journal events, and duplicate request protection survive restarts in the local SQLite database. Mandates and outstanding family approvals are process-scoped, so a restart requires a new mandate for future payments. A previously sent capture can still be reconciled with Razorpay.
+
+For Telegram, the guardian must first start a private chat with the bot. Use the guardian's numeric user/chat ID and run one long-polling instance for that bot. Disable any existing Bot API webhook before using Dwarapala's polling. Provider Test Mode purchases that require family approval wait for the verified guardian even if delivery fails.
+
+### Granite Speech
+
+Install IBM's `granite-speech` CLI in a separate compatible environment and install a recent `llama-cli` build on the server's PATH. Pre-download the quantized model and its audio projector:
+
+```text
+granite-speech download granite-speech-4.1-2b-plus --llama_cpp_quant Q4_K_M
+```
+
+Point `DWARAPALA_GRANITE_SPEECH_CLI` to the installed executable and restart. Use the same model cache for the download and the server. The app records mono 16 kHz WAV and lets the user edit the transcription before sending. The model supports English, French, German, Spanish and Portuguese. Ask currently records in English, and Kannada typed input remains available. IBM does not list Kannada for this model. [IBM Granite Speech setup](https://github.com/ibm-granite/granite-speech) · [Model languages](https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus)
 
 ### Run the CLI agents (Terminal 2, optional)
 ```powershell

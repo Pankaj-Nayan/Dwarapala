@@ -31,6 +31,14 @@ class Mandate(_Frozen):
     currency: Literal["INR"] = "INR"
     created_at: datetime
     expires_at: datetime
+    checkout: Literal["razorpay_test"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        if self.checkout is None:
+            data.pop("checkout", None)
+        return data
 
 
 class PaymentRequest(_Frozen):
@@ -108,11 +116,24 @@ class SandboxTransaction(_Frozen):
     status: Literal["SIMULATED_SUCCESS"] = "SIMULATED_SUCCESS"
 
 
+class RazorpayTransaction(_Frozen):
+    """Test-mode execution state, separate from the security verdict."""
+
+    transaction_id: str
+    request_id: str
+    payee_vpa: str
+    amount_paise: int
+    status: Literal["PENDING", "SUCCESS", "FAILED", "CANCELLED"]
+    order_id: str | None = None
+    payment_id: str | None = None
+    detail: str | None = None
+
+
 class PaymentResponse(_Frozen):
     """Body returned by POST /payment-requests (HTTP 200 for both verdicts)."""
 
     decision: Decision
-    transaction: SandboxTransaction | None = None
+    transaction: SandboxTransaction | RazorpayTransaction | None = None
 
 
 AUTH_SECRET_ENV = "DWARAPALA_AUTH_SECRET"

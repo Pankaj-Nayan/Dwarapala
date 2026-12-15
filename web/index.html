@@ -65,9 +65,11 @@
         </div>
 
         <div id="ask-chips" class="chip-row" aria-label="Example prompts">
-          <button type="button" class="chip-btn" data-prompt="Headphones under Rs 3,000">Headphones under Rs 3,000</button>
-          <button type="button" class="chip-btn" data-prompt="ನನಗೆ 3000 ರೂಪಾಯಿ ಒಳಗೆ headphones ಬೇಕು">ನನಗೆ 3000 ರೂಪಾಯಿ ಒಳಗೆ headphones ಬೇಕು</button>
-          <button type="button" class="chip-btn" data-prompt="nange 3 saavira olage headphones beku">nange 3 saavira olage headphones beku</button>
+          <button type="button" class="chip-btn" data-prompt="I want to buy a laptop under ₹60,000.">Laptop under ₹60,000</button>
+          <button type="button" class="chip-btn" data-prompt="I need 5 kg rice within ₹500.">5 kg rice within ₹500</button>
+          <button type="button" class="chip-btn" data-prompt="Find me shoes below ₹2,000.">Shoes below ₹2,000</button>
+          <button type="button" class="chip-btn" data-prompt="Nanage 3000 rupayi olage headphones beku.">Nanage 3000 rupayi olage headphones beku</button>
+          <button type="button" class="chip-btn" data-prompt="Mujhe 3000 ke andar headphones chahiye.">Mujhe 3000 ke andar headphones chahiye</button>
         </div>
 
         <div id="ask-chat" class="chat-thread" aria-live="polite"></div>
@@ -78,13 +80,25 @@
             type="text"
             class="text-input"
             maxlength="300"
-            placeholder="e.g. Headphones under Rs 3,000"
+            placeholder="e.g. Buy a laptop under ₹60,000 or 5 kg rice within ₹500"
             autocomplete="off"
           />
-          <button id="ask-mic-btn" type="button" class="mic-btn hidden" aria-label="Voice input">Mic</button>
+          <button id="ask-mic-btn" type="button" class="mic-btn" aria-label="Granite Speech microphone" disabled>Mic</button>
           <button id="ask-send-btn" type="submit" class="primary-btn send-btn">Send</button>
         </form>
-        <p id="ask-voice-hint" class="muted" role="status">Voice needs Chrome or Edge</p>
+        <div class="ask-voice-row">
+          <p id="ask-voice-hint" class="muted" role="status">Checking Granite Speech…</p>
+          <select id="ask-voice-lang" class="select-input ask-voice-lang" aria-label="Voice input language">
+            <option value="en">English (Granite Speech)</option>
+            <option value="kn">ಕನ್ನಡ / Kannada (Browser)</option>
+            <option value="hi">Hinglish / Hindi (Browser)</option>
+          </select>
+        </div>
+        <div class="action-row">
+          <button id="ask-browser-mic" type="button" class="secondary-btn hidden">Use browser speech</button>
+          <button id="ask-review-voice" type="button" class="secondary-btn hidden">Use transcription</button>
+        </div>
+        <p id="ask-transcript-preview" class="muted" aria-live="polite"></p>
 
         <div id="ask-draft-card" class="control-panel hidden"></div>
         <div id="ask-locked-card" class="control-panel locked-card hidden"></div>
@@ -129,6 +143,9 @@
               </span>
               <span id="shop-guard-label" class="guard-text">GUARD ON</span>
             </button>
+            <p id="shop-guard-mode-note" class="muted guard-mode-note" role="status">
+              Protected mode: all 13 deterministic gateway checks active.
+            </p>
           </div>
 
           <div class="control-group">
@@ -210,6 +227,9 @@
               </span>
               <span id="scam-guard-label" class="guard-text">GUARD ON</span>
             </button>
+            <p id="scam-guard-mode-note" class="muted guard-mode-note" role="status">
+              Protected mode: all 13 gateway checks and pre-execution inspection active.
+            </p>
           </div>
 
           <div class="control-group">
@@ -332,6 +352,9 @@
             <p class="muted hash-note">Save this hash. If anyone edits the log, it will no longer match.</p>
           </div>
         </div>
+        <div id="bb-protection" class="control-panel"></div>
+        <div id="bb-payments" class="control-panel"></div>
+        <div id="bb-security" class="control-panel"></div>
       </section>
 
       <!-- 5. Dynamic / More Modules & Coming Soon -->
@@ -370,6 +393,7 @@
   <script src="watch.js"></script>
   <script src="scamlab.js"></script>
   <script src="qr.js"></script>
+  <script src="speech.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

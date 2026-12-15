@@ -648,6 +648,114 @@
   };
 
   window.DWARAPALA_SECTIONS = window.DWARAPALA_SECTIONS || {};
+  window.DWARAPALA_BLACKBOX_SUMMARY = function (api, formatInr, formatTime) {
+    var protection = document.getElementById("bb-protection");
+    var payments = document.getElementById("bb-payments");
+    var security = document.getElementById("bb-security");
+    function append(parent, tag, text, cls) {
+      var node = document.createElement(tag);
+      node.textContent = text;
+      if (cls) node.className = cls;
+      parent.appendChild(node);
+      return node;
+    }
+    api("GET", "/demo/blackbox/protection").then(function (data) {
+      protection.replaceChildren();
+      append(protection, "h3", "Money protected");
+      if (!data.ok) {
+        append(protection, "p", "Estimates unavailable without a verified audit chain.", "muted");
+        return;
+      }
+      append(protection, "p", formatInr(data.estimated_exposure_paise) + " estimated financial exposure prevented", "result-headline");
+      append(protection, "p", data.blocked_count + " suspicious transactions blocked · " + data.merchant_payee_count + " merchant or payee threats");
+      append(protection, "p", "This estimate includes sandbox and Test Mode decisions. Each verified blocked request is counted once by its first applicable fraud category. Confirmed financial savings are unverified.", "muted");
+      var categories = append(protection, "ul", "");
+      data.categories.forEach(function (category) {
+        append(categories, "li", category.category + " · " +
+          category.count + " blocked · " + formatInr(category.amount_paise));
+      });
+      if (!data.events.length) return;
+      var details = append(protection, "details", "");
+      append(details, "summary", "Supporting audit decisions");
+      var list = append(details, "ul", "");
+      data.events.forEach(function (entry) {
+        var item = append(list, "li", "");
+        var button = append(item, "button", "Decision #" + entry.index, "secondary-btn");
+        button.type = "button";
+        button.addEventListener("click", function () { window.DWARAPALA_WATCH.openDetail(entry.index); });
+        append(item, "p", formatInr(entry.amount_paise) + " · " + entry.category + " · " + entry.merchant_id +
+          " · " + entry.payee_vpa + " · " + formatTime(entry.decided_at), "muted");
+        append(item, "code", entry.record_hash, "hash-code");
+      });
+    }).catch(function () { protection.textContent = "Protection summary unavailable."; });
+
+    api("GET", "/demo/blackbox/payments").then(function (data) {
+      payments.replaceChildren();
+      append(payments, "h3", "Razorpay Test Mode lifecycle");
+      if (!data.ok) {
+        append(payments, "p", "A verified payment journal is unavailable.", "muted");
+        return;
+      }
+      if (!data.events.length) {
+        append(payments, "p", "No Razorpay Test Mode events recorded.", "muted");
+        return;
+      }
+      var list = append(payments, "ul", "");
+      data.events.forEach(function (event) {
+        var item = append(list, "li", "");
+        append(item, "p", "#" + event.idx + " · " + event.after.status + " · " +
+          formatInr(event.after.amount_paise) + " · " + event.reason + " · " + formatTime(event.at));
+        append(item, "p", event.after.transaction_id + " · gateway decision #" + event.after.gateway_index, "muted");
+        append(item, "code", event.after.gateway_hash, "hash-code").title = "Gateway decision hash";
+        append(item, "br", "");
+        append(item, "code", event.record_hash, "hash-code").title = "Provider journal event hash";
+      });
+    }).catch(function () { payments.textContent = "Payment journal unavailable."; });
+
+    if (security) {
+      api("GET", "/demo/blackbox/security").then(function (data) {
+        security.replaceChildren();
+        append(security, "h3", "Pre-execution security blocks");
+        if (!data.ok) {
+          append(security, "p", "A verified security audit log is unavailable.", "muted");
+          return;
+        }
+        var events = Array.isArray(data.events) ? data.events : [];
+        if (!events.length) {
+          append(security, "p", "No pre-execution data-disclosure blocks recorded.", "muted");
+          return;
+        }
+        var list = append(security, "ul", "");
+        events.forEach(function (event) {
+          var meta = event.after || event;
+          var item = append(list, "li", "");
+          var attackType = meta.attack_type || "data_exfiltration";
+          var blockedAction = meta.blocked_action || "unauthorized data disclosure";
+          var when = event.at || event.time || "";
+          var prefix = typeof event.idx === "number" ? ("#" + event.idx + " · ") : "";
+          append(
+            item,
+            "p",
+            prefix + attackType + " · " + blockedAction + (when ? " · " + formatTime(when) : "")
+          );
+          if (event.reason) {
+            append(item, "p", event.reason, "muted");
+          }
+          var detailParts = [];
+          if (meta.recipient) detailParts.push("Target: " + meta.recipient);
+          detailParts.push("Data transmitted: " + (meta.transmitted ? "yes" : "none"));
+          if (meta.payment_marked_fraudulent === false) {
+            detailParts.push("Merchant payment kept separate");
+          }
+          append(item, "p", detailParts.join(" · "), "muted");
+          var hashVal = event.record_hash || event.audit_hash;
+          if (hashVal) {
+            append(item, "code", hashVal, "hash-code").title = "Black Box security audit hash";
+          }
+        });
+      }).catch(function () { security.textContent = "Pre-execution security log unavailable."; });
+    }
+  };
   window.DWARAPALA_SECTIONS.blackbox = [
     { id: "cases", en: "Cases", kn: "ಪ್ರಕರಣಗಳು", render: renderCases },
     { id: "learning", en: "Learning", kn: "ಕಲಿಕೆ", render: renderLearning }

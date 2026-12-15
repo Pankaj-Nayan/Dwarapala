@@ -10,6 +10,7 @@ Run with:
 """
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -33,14 +34,19 @@ from agent.llm import LLMProvider
 from demo_harness import create_demo_router
 from demo_harness.router import _validate_pin_env
 from demo_harness.shield import GuardianProvider
-from gateway.app import create_app
+from gateway.app import USER_TOKEN_ENV, create_app
+from gateway.audit.recorder import AuditRecord, AuditRecorder
 from integrations.agent_door import AgentDoor
+from integrations.razorpay.router import RazorpayConfig, RazorpayPayments, create_razorpay_router
+from integrations.speech import create_speech_router
 from integrations.telegram import TelegramNotifier
 from payment_sandbox.sandbox import execute_payment
+from shared.config import load_project_env
 from shared.contracts import (
     PAYMENT_RATE_WINDOW_SECONDS,
     Decision,
     PaymentRequest,
+    RazorpayTransaction,
     SandboxTransaction,
 )
 
@@ -63,9 +69,14 @@ class _McpExactPath:
 
 
 class SandboxRail:
-    """PaymentRail adapter that forwards authorized payments to the mock sandbox."""
+    """Use the signed mandate's checkout mode to select the payment rail."""
 
-    def execute(self, request: PaymentRequest, decision: Decision) -> SandboxTransaction:
+    razorpay: RazorpayPayments
+
+    def execute(self, request: PaymentRequest, decision: Decision) -> SandboxTransaction | RazorpayTransaction:
+        mandate = self.razorpay.gateway.store.get(request.mandate_id)
+        if mandate and mandate.checkout == "razorpay_test":
+            return self.razorpay.execute(request, decision)
         return execute_payment(request, decision)
 
 
@@ -87,7 +98,14 @@ def create_demo_app(
     admin_store: AdminStore | None = None,
 ) -> FastAPI:
     """Create the gateway FastAPI app wired to sandbox, /demo API, and /app UI."""
+    load_project_env()
     admin_token = validate_admin_token_env()  # fail at startup, like the other secrets
+    razorpay_config = RazorpayConfig.from_env()
+    admin_store = admin_store if admin_store is not None else AdminStore()
+    audit = AuditRecorder(
+        (AuditRecord.model_validate_json(record) for record in admin_store.gateway_audit_records()),
+        persist=admin_store.append_gateway_audit,
+    )
     telegram_notifier = TelegramNotifier()
     app_ref: dict[str, FastAPI] = {}
 
@@ -98,6 +116,7 @@ def create_demo_app(
         if mandate is None:
             return None
         spent = store.get_spent(mandate_id)
+        reserved = store.reserved_budget(mandate_id)
         since = datetime.now(timezone.utc) - timedelta(seconds=PAYMENT_RATE_WINDOW_SECONDS)
         return {
             "mandate_id": mandate.mandate_id,
@@ -106,7 +125,9 @@ def create_demo_app(
             "allowed_merchants": list(mandate.allowed_merchants),
             "limit_paise": mandate.max_amount_paise,
             "budget_paise": mandate.total_budget_paise,
-            "spent_paise": spent,
+            "spent_paise": spent - reserved,
+            "reserved_paise": reserved,
+            "checkout": mandate.checkout,
             "remaining_paise": max(0, mandate.total_budget_paise - spent),
             "family_approval_above_paise": mandate.approval_above_paise,
             "max_payments_per_10min": mandate.max_payments_per_10min,
@@ -121,7 +142,8 @@ def create_demo_app(
         return evaluate_check(kind, value, red_min=settings["check_red_min"], amber_min=settings["check_amber_min"],
                               trusted_data=current_app.state.registry.snapshot())
 
-    agent_door = AgentDoor(summary_provider=_mandate_summary, check_provider=advisory_check)
+    agent_door = AgentDoor(summary_provider=_mandate_summary, check_provider=advisory_check,
+                           gateway_user_token=os.environ.get(USER_TOKEN_ENV))
     mcp_app = agent_door.mcp.streamable_http_app()  # creates the session manager
 
     @asynccontextmanager
@@ -137,10 +159,12 @@ def create_demo_app(
             fastapi_app.state.mcp_running = False
             telegram_notifier.stop()
 
+    rail = SandboxRail()
     app = create_app(
-        rail=SandboxRail(),
+        rail=rail,
         notifier=telegram_notifier,
         lifespan=_lifespan,
+        audit=audit,
     )
     app_ref["app"] = app
     app.state.health = Health()
@@ -150,7 +174,7 @@ def create_demo_app(
     app.state.agent_door = agent_door
     telegram_notifier.set_resolver(
         lambda request_id, approve: app.state.approvals.resolve(
-            request_id, approve=approve
+            request_id, approve=approve, guardian=True
         )
     )
 
@@ -158,8 +182,8 @@ def create_demo_app(
     def root_redirect() -> RedirectResponse:
         return RedirectResponse(url="/app/landing.html")
 
-    admin_store = admin_store if admin_store is not None else AdminStore()
     app.state.admin_store = admin_store
+    app.state.razorpay = rail.razorpay = RazorpayPayments(razorpay_config, admin_store, app.state)
     thresholds.current(admin_store)  # Validate persisted settings before accepting traffic.
     app.state.registry = build_trusted(admin_store)
     app.include_router(
@@ -177,13 +201,20 @@ def create_demo_app(
     )
     app.include_router(admin_router, prefix="/admin")
     app.include_router(admin_views, prefix="/demo")
+    app.include_router(create_speech_router(_make_pin_guard()), prefix="/demo")
     app.include_router(create_backend_router(app, admin_token), prefix="/admin")
     app.mount("/mcp", mcp_app, name="mcp")  # Agent Door: MCP Streamable HTTP
     app.add_middleware(_McpExactPath)
     if _WEB_DIR.is_dir():
         app.mount("/app", StaticFiles(directory=str(_WEB_DIR), html=True), name="app")
-    app.include_router(__import__("integrations.razorpay", fromlist=["create_razorpay_router"]).create_razorpay_router(), prefix="/razorpay")  # Razorpay
+    app.include_router(create_razorpay_router(rail.razorpay), prefix="/razorpay")
     from integrations.sentra import HoldBuffer, create_sentra_router
     app.state.sentra_holds = HoldBuffer(hold_seconds=10.0)
     app.include_router(create_sentra_router(app.state.sentra_holds), prefix="/sentra")  # Sentra
     return app
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(create_demo_app(), host="127.0.0.1", port=8001)

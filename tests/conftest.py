@@ -12,5 +12,6 @@ TEST_ADMIN_TOKEN = "admin-test-token-" + "q" * 47
 
 @pytest.fixture(autouse=True)
 def _admin_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.setattr("demo_server.load_project_env", lambda: None)
     monkeypatch.setenv("DWARAPALA_ADMIN_TOKEN", TEST_ADMIN_TOKEN)
     monkeypatch.setenv("DWARAPALA_DATA_DIR", str(tmp_path / "data"))
