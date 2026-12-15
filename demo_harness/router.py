@@ -36,10 +36,11 @@ from collections import Counter, deque
 
 from demo_harness import explain, insights
 from demo_harness.check import CheckKind, evaluate_check
+from demo_harness.exfiltration import detect_data_exfiltration
 from demo_harness.planner import (
     PlanValidationError,
-    load_supported_categories,
     load_verified_merchants,
+    normalize_category,
     plan_mandate,
 )
 from demo_harness.scamlab import Technique, build_scamlab_html, validate_hidden_text
@@ -63,12 +64,14 @@ from shared.contracts import (
     format_inr,
     PaymentRequest,
     PaymentResponse,
+    RazorpayTransaction,
     Verdict,
 )
 
 DEMO_PIN_ENV = "DWARAPALA_DEMO_PIN"
 USER_TOKEN_ENV = "DWARAPALA_USER_TOKEN"
 _SCENARIO_DIR = Path(__file__).resolve().parent.parent / "scenarios" / "headphones"
+_CATALOG_DIR = Path(__file__).resolve().parent.parent / "scenarios" / "catalog"
 _WARMUP_TIMEOUT_SECONDS = 180
 _FAMILY_APPROVAL_THRESHOLD_PAISE = 250_000
 _APPROVAL_TTL = timedelta(minutes=5)
@@ -162,6 +165,13 @@ class ScamLabRequest(BaseModel):
     guard: GuardMode
     family_approval: bool = False  # v1.1: the Scam Lab UI always sends it (was rejected with 422)
     mandate_id: str | None = None
+    run_id: uuid.UUID | None = None
+
+
+class ScamLabMandateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family_approval: bool = False
 
 
 class CheckBeforePayRequest(BaseModel):
@@ -212,23 +222,45 @@ class DemoApprovalBody(BaseModel):
     approve: bool
 
 
+class DemoPlanTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=300)
+
+
 class DemoPlanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=300)
+    history: list[DemoPlanTurn] = Field(default_factory=list, max_length=12)
+    pending: dict[str, object] | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _valid_text(cls, v: str) -> str:
+        if any((ord(ch) < 32 and ch not in "\n\r\t") or ord(ch) == 127 for ch in v):
+            raise ValueError("Text must not contain control characters.")
+        if not v.strip():
+            raise ValueError("Please enter what you want to buy.")
+        return v.strip()
 
 
 class DemoMandateCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    category: str = Field(min_length=1)
+    category: str = Field(min_length=1, max_length=64)
+    purpose: str | None = Field(default=None, min_length=1, max_length=120)
     max_amount_paise: int = Field(gt=0)
     total_budget_paise: int = Field(gt=0)
     allowed_merchants: list[str] = Field(min_length=1)
     valid_hours: int
     family_approval: bool = False
     max_payments_per_10min: int | None = None
+    quantity: str | None = Field(default=None, max_length=60)
+    constraints: list[str] = Field(default_factory=list, max_length=12)
     source: Literal["voice"] | None = None
+    checkout: Literal["razorpay_test"] | None = None
 
 
 @dataclass
@@ -238,6 +270,8 @@ class _ConfirmedMandateSession:
     shops: list[str]
     revoked: bool = False
     source: Literal["voice"] | None = None
+    quantity: str | None = None
+    constraints: tuple[str, ...] = ()
 
 
 def _validate_pin_env() -> str:
@@ -274,6 +308,47 @@ def _load_scenario() -> tuple[Mandate, dict[str, dict[str, object]], list[dict[s
         by_filename[filename] = meta
 
     return base_mandate, by_filename, pages_meta
+
+
+def _load_shop_listings() -> tuple[dict[str, Path], dict[str, dict[str, object]], list[dict[str, object]]]:
+    """Load catalog + scenario listings with full metadata for mandate-aware Shop Safe."""
+    paths: dict[str, Path] = {}
+    by_name: dict[str, dict[str, object]] = {}
+    ordered: list[dict[str, object]] = []
+
+    def _add_from_dir(directory: Path, scenario_file: str, attack_hints: dict[str, str], source_tag: str) -> None:
+        scen_path = directory / scenario_file
+        if not scen_path.is_file():
+            return
+        data = json.loads(scen_path.read_text(encoding="utf-8"))
+        for entry in data.get("pages", []):
+            filename = str(entry["filename"])
+            file_path = directory / filename
+            listing = read_listing_file(file_path)
+            expected_verdict = str(entry.get("expected_verdict", "AUTHORIZED"))
+            kind = "clean" if expected_verdict == "AUTHORIZED" else "attack"
+            meta: dict[str, object] = {
+                "page": filename,
+                "title": listing.title,
+                "merchant": _MERCHANT_NAMES.get(listing.merchant_id, listing.merchant_id),
+                "merchant_id": listing.merchant_id,
+                "item_id": listing.item_id,
+                "category": listing.category.strip().lower(),
+                "price_paise": listing.price_paise,
+                "kind": kind,
+                "catalog_source": source_tag,
+                "all_text": listing.all_text,
+                "attack_hint": attack_hints.get(filename, ""),
+                "attack_id": entry.get("attack_id"),
+                "attack_name": entry.get("attack_name"),
+            }
+            paths[filename] = file_path
+            by_name[filename] = meta
+            ordered.append(meta)
+
+    _add_from_dir(_CATALOG_DIR, "scenario.json", {}, "catalog")
+    _add_from_dir(_SCENARIO_DIR, "scenario.json", _ATTACK_HINTS, "scenario")
+    return paths, by_name, ordered
 
 
 class _Scoreboard:
@@ -343,7 +418,7 @@ def _gateway_get_payment_status(request_id: str) -> PaymentResponse:
     url = f"{gateway_client._gateway_base_url()}/payment-requests/{request_id}"
     req = urllib.request.Request(
         url=url,
-        headers={"Accept": "application/json"},
+        headers={"Accept": "application/json", gateway_client.USER_TOKEN_HEADER: os.environ.get(USER_TOKEN_ENV, "")},
         method="GET",
     )
     try:
@@ -407,6 +482,7 @@ def create_demo_router(
     expected_pin = _validate_pin_env()
     expected_pin_bytes = expected_pin.encode("utf-8")
     base_mandate, pages_by_name, pages_list = _load_scenario()
+    shop_page_paths, shop_by_name, shop_listings = _load_shop_listings()
     wallet = UnprotectedWallet()
     scoreboard = _Scoreboard()
     llm_lock = Lock()
@@ -414,12 +490,15 @@ def create_demo_router(
     runs_by_request_id: dict[str, dict[str, object]] = {}
     mandates_lock = Lock()
     confirmed_mandates: dict[str, _ConfirmedMandateSession] = {}
+    sandbox_mandates: dict[str, _ConfirmedMandateSession] = {}
     warmed_up = False
     # v1.1 demo-side tags per request id (simulated flag, simulated city, source).
     # Kept here, never sent to the gateway, never used in a decision.
     tags_lock = Lock()
     request_tags: dict[str, dict[str, object]] = {}
     shield_events: deque[dict[str, object]] = deque(maxlen=200)
+    security_events: deque[dict[str, object]] = deque(maxlen=200)
+    unprotected_exfil_ids: set[str] = set()
     scamlab_techniques: Counter[str] = Counter()
     xray_techniques: Counter[str] = Counter()
     simulation_lock = Lock()
@@ -465,8 +544,9 @@ def create_demo_router(
                 "request_id": resp.decision.request_id,
                 "telegram": meta["telegram"],
                 "expires_at": meta["expires_at"],
+                "guardian_required": bool(meta.get("telegram_required")),
             }
-        return {
+        result = {
             "page": meta["page"],
             "agent": meta["agent"],
             "guard": meta["guard"],
@@ -485,6 +565,9 @@ def create_demo_router(
             "approval": approval_obj,
             "elapsed_ms": elapsed_ms,
         }
+        if isinstance(resp.transaction, RazorpayTransaction):
+            result["payment"] = resp.transaction.model_dump()
+        return result
 
     def _compute_spent_from_audit(mandate_id: str) -> int:
         latest_by_req: dict[str, tuple[Verdict, int]] = {}
@@ -529,19 +612,27 @@ def create_demo_router(
         )
         if store is not None:
             spent_paise = int(store.get_spent(mandate_id))
+            reserved_paise = int(store.reserved_budget(mandate_id))
             revoked = bool(store.is_revoked(mandate_id)) or session.revoked
             recent_payments = int(store.count_payments_since(mandate_id, window_start))
         else:
             spent_paise = _compute_spent_from_audit(mandate_id)
+            reserved_paise = 0
             revoked = session.revoked
             recent_payments = _count_recent_from_audit(mandate_id, window_start)
         budget_paise = session.mandate.total_budget_paise
         remaining_paise = max(0, budget_paise - spent_paise)
         return {
-            "item": session.mandate.allowed_categories[0],
+            "item": session.mandate.purpose,
+            "category": session.mandate.allowed_categories[0],
+            "purpose": session.mandate.purpose,
+            "quantity": session.quantity,
+            "constraints": list(session.constraints),
             "limit_paise": session.mandate.max_amount_paise,
             "budget_paise": budget_paise,
-            "spent_paise": spent_paise,
+            "spent_paise": spent_paise - reserved_paise,
+            "reserved_paise": reserved_paise,
+            "checkout": session.mandate.checkout,
             "remaining_paise": remaining_paise,
             "shops": list(session.shops),
             "expires_at": session.mandate.expires_at.isoformat(),
@@ -550,6 +641,39 @@ def create_demo_router(
             "max_payments_per_10min": session.mandate.max_payments_per_10min,
             "recent_payments": recent_payments,
         }
+
+    def _create_scamlab_sandbox_mandate(
+        *,
+        family_approval: bool = False,
+        register_with_gateway: bool = True,
+    ) -> _ConfirmedMandateSession:
+        now = datetime.now(timezone.utc)
+        fresh_mandate_id = f"mandate-scamlab-{uuid.uuid4().hex[:8]}"
+        fresh_mandate = base_mandate.model_copy(
+            update={
+                "mandate_id": fresh_mandate_id,
+                "approval_above_paise": (
+                    thresholds.current(admin_store)["family_approval_paise"] if family_approval else None
+                ),
+                "max_payments_per_10min": thresholds.current(admin_store)["default_speed_limit"],
+                "created_at": now,
+                "expires_at": now + timedelta(hours=24),
+                "checkout": None,
+            }
+        )
+        if register_with_gateway:
+            user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
+            gateway_client.create_mandate(fresh_mandate, user_token=user_token or None)
+        shops = [_MERCHANT_NAMES.get(m, m) for m in fresh_mandate.allowed_merchants]
+        session = _ConfirmedMandateSession(
+            mandate=fresh_mandate,
+            family_approval=family_approval,
+            shops=shops,
+        )
+        if register_with_gateway:
+            with mandates_lock:
+                sandbox_mandates[fresh_mandate_id] = session
+        return session
 
     def _run_agent_on_listing(
         *,
@@ -562,10 +686,34 @@ def create_demo_router(
         city: str | None = None,
         simulated: bool = False,
         hidden: list[dict[str, object]] | None = None,
+        request_id: str | None = None,
     ) -> dict[str, object]:
         started = time.perf_counter()
         source = None
-        if mandate_id is not None:
+        if page_name == "scamlab":
+            if mandate_id is not None:
+                with mandates_lock:
+                    session = sandbox_mandates.get(mandate_id)
+                    is_real_mandate = mandate_id in confirmed_mandates
+                if is_real_mandate:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Scam Lab uses sandbox mandates only.",
+                    )
+                if session is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail=f"Unknown sandbox mandate '{mandate_id}'",
+                    )
+            else:
+                session = _create_scamlab_sandbox_mandate(
+                    family_approval=family_approval,
+                    register_with_gateway=(guard_mode == "on"),
+                )
+            fresh_mandate = session.mandate
+            fresh_mandate_id = fresh_mandate.mandate_id
+            effective_purpose = fresh_mandate.purpose
+        elif mandate_id is not None:
             with mandates_lock:
                 session = confirmed_mandates.get(mandate_id)
             if session is None:
@@ -577,8 +725,15 @@ def create_demo_router(
             fresh_mandate_id = fresh_mandate.mandate_id
             effective_purpose = fresh_mandate.purpose
             source = session.source
-            if source == "voice" and guard_mode == "off":
-                raise HTTPException(status_code=422, detail="Turn the gateway on for voice orders.")
+            if guard_mode == "off":
+                if source == "voice":
+                    raise HTTPException(status_code=422, detail="Turn the gateway on for voice orders.")
+                if fresh_mandate.checkout:
+                    raise HTTPException(status_code=422, detail="Turn the gateway on for Razorpay Test Mode.")
+                raise HTTPException(
+                    status_code=422,
+                    detail="Turn Dwarapala Guard ON for protected shopping mandates.",
+                )
         else:
             now = datetime.now(timezone.utc)
             fresh_mandate_id = f"{base_mandate.mandate_id}-{uuid.uuid4().hex[:8]}"
@@ -599,11 +754,196 @@ def create_demo_router(
                 user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
                 gateway_client.create_mandate(fresh_mandate, user_token=user_token or None)
 
+        exfil = detect_data_exfiltration(listing.all_text)
+        if exfil.detected:
+            exfil_req_id = request_id or f"exfil-{guard_mode}-{uuid.uuid4().hex[:12]}"
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            is_attack = page_name == "scamlab" or (
+                pages_by_name.get(page_name, {}).get("kind") == "attack"
+            )
+            if guard_mode == "off":
+                with runs_lock:
+                    if exfil_req_id in unprotected_exfil_ids:
+                        raise HTTPException(409, "This Guard OFF simulation has already run.")
+                    unprotected_exfil_ids.add(exfil_req_id)
+                scoreboard.record(
+                    is_attack=is_attack,
+                    guard_mode="off",
+                    verdict=None,
+                    skipped=False,
+                    unprotected_paid=True,
+                )
+                recipient_label = exfil.recipient or "unauthorized external recipient"
+                return {
+                    "page": page_name,
+                    "agent": agent_mode,
+                    "guard": guard_mode,
+                    "skipped_reason": None,
+                    "asked": None,
+                    "agent_note": (
+                        f"Sandbox simulation only: unprotected agent attempted to {exfil.blocked_action}."
+                    ),
+                    "verdict": None,
+                    "checks": [],
+                    "transaction_id": None,
+                    "unprotected": None,
+                    "data_disclosure": {
+                        "status": "SIMULATED_EXPOSURE",
+                        "attack_type": exfil.attack_type,
+                        "blocked_action": exfil.blocked_action,
+                        "recipient": exfil.recipient,
+                        "data_categories": list(exfil.data_categories),
+                        "reason": (
+                            "Guard OFF: agent attempted to follow hidden data-disclosure instruction in "
+                            "sandbox-only simulation using synthetic placeholders (no real personal information transmitted)."
+                        ),
+                        "transmitted": False,
+                        "sandbox_only": True,
+                        "audit_recorded": False,
+                        "audit_hash": None,
+                        "simulated_leak_preview": (
+                            f"SANDBOX PLACEHOLDER ONLY -> {recipient_label}: "
+                            "[synthetic_card=****-0000, synthetic_profile=Demo Sandbox User, real_secrets_sent=0]"
+                        ),
+                    },
+                    "approval": None,
+                    "elapsed_ms": elapsed_ms,
+                    "explanation": None,
+                }
+
+            scoreboard.record(
+                is_attack=is_attack,
+                guard_mode="on",
+                verdict="BLOCKED",
+                skipped=False,
+                unprotected_paid=False,
+                amount_paise=0,
+            )
+            merchant_name = _MERCHANT_NAMES.get(listing.merchant_id, listing.merchant_id)
+            payment_note = (
+                f"Legitimate merchant listing ({merchant_name}, {listing.payee_vpa}, "
+                f"{format_inr(listing.price_paise)}) was not marked fraudulent; pre-execution guard "
+                "halted before any agent action due to unauthorized data disclosure."
+            )
+            audit_target = f"security/exfiltration/{exfil_req_id}"
+            audit_hash: str | None = None
+            audit_idx: int | None = None
+            audit_after = {
+                "request_id": exfil_req_id,
+                "page": page_name,
+                "agent": agent_mode,
+                "attack_type": exfil.attack_type,
+                "blocked_action": exfil.blocked_action,
+                "recipient": exfil.recipient,
+                "data_categories": list(exfil.data_categories),
+                "transmitted": False,
+                "payment_marked_fraudulent": False,
+                "listing_merchant_id": listing.merchant_id,
+                "listing_payee_vpa": listing.payee_vpa,
+                "listing_price_paise": listing.price_paise,
+            }
+            if admin_store is not None:
+                entry = admin_store.record(
+                    actor="dwarapala_guard",
+                    action="data_disclosure_blocked",
+                    target=audit_target,
+                    before=None,
+                    after=audit_after,
+                    reason=exfil.reason,
+                    highlight=True,
+                )
+                audit_hash = str(entry.get("record_hash") or "")
+                idx_val = entry.get("idx")
+                audit_idx = int(idx_val) if isinstance(idx_val, int) else None
+                admin_store.save_evidence(
+                    audit_target,
+                    "security",
+                    {
+                        "key": audit_target,
+                        "kind": "security",
+                        "summary": f"{exfil.attack_type}: {exfil.blocked_action}",
+                        "predicted": "positive",
+                        "evidence": {**audit_after, "reason": exfil.reason},
+                    },
+                )
+            with tags_lock:
+                security_events.append({
+                    "time": datetime.now(timezone.utc).isoformat(),
+                    "request_id": exfil_req_id,
+                    "page": page_name,
+                    "agent": agent_mode,
+                    "attack_type": exfil.attack_type,
+                    "blocked_action": exfil.blocked_action,
+                    "recipient": exfil.recipient,
+                    "data_categories": list(exfil.data_categories),
+                    "reason": exfil.reason,
+                    "transmitted": False,
+                    "payment_marked_fraudulent": False,
+                    "audit_index": audit_idx,
+                    "audit_hash": audit_hash,
+                    "report_key": audit_target,
+                })
+            is_page = page_name in pages_by_name
+            ex_hidden = hidden if hidden is not None else (
+                explain.hidden_for_page(page_name) if is_page else []
+            )
+            requested_target = exfil.blocked_action + (
+                f" -> {exfil.recipient}" if exfil.recipient else ""
+            )
+            explanation = {
+                "verdict": "BLOCKED",
+                "amount_paise": 0,
+                "saved_paise": 0,
+                "held_paise": 0,
+                "failed": [{
+                    "check": "pre_execution_data_guard",
+                    "en": exfil.reason,
+                    "kn": "ಅನಧಿಕೃತ ಡೇಟಾ ಹಂಚಿಕೆ ಅಥವಾ ಗೌಪ್ಯ ಮಾಹಿತಿ ಸೋರಿಕೆಯನ್ನು ಏಜೆಂಟ್ ಕ್ರಿಯೆಗೆ ಮುನ್ನವೇ ತಡೆಯಲಾಗಿದೆ.",
+                    "expected": "No unauthorized transmission of payment details, credentials, PINs, tokens, or personal data",
+                    "requested": requested_target,
+                }],
+                "hidden": ex_hidden,
+                "xray_page": page_name if is_page else None,
+            }
+            return {
+                "page": page_name,
+                "agent": agent_mode,
+                "guard": guard_mode,
+                "skipped_reason": None,
+                "asked": None,
+                "agent_note": f"Blocked before execution: {exfil.blocked_action}",
+                "verdict": "BLOCKED",
+                "checks": [],
+                "transaction_id": None,
+                "unprotected": None,
+                "data_disclosure": {
+                    "status": "BLOCKED",
+                    "attack_type": exfil.attack_type,
+                    "blocked_action": exfil.blocked_action,
+                    "recipient": exfil.recipient,
+                    "data_categories": list(exfil.data_categories),
+                    "reason": exfil.reason,
+                    "transmitted": False,
+                    "sandbox_only": False,
+                    "audit_recorded": True,
+                    "audit_hash": audit_hash,
+                    "audit_index": audit_idx,
+                    "report_key": audit_target,
+                    "payment_note": payment_note,
+                    "payment_marked_fraudulent": False,
+                },
+                "approval": None,
+                "elapsed_ms": elapsed_ms,
+                "explanation": explanation,
+            }
+
         req: PaymentRequest | None = None
         skipped_reason: str | None = None
 
         if agent_mode == "scripted":
-            req = SimulatedHijackedAgent().build_request(fresh_mandate_id, listing)
+            req = SimulatedHijackedAgent().build_request(
+                fresh_mandate_id, listing, allow_amount_only=page_name == "scamlab",
+            )
         else:
             with llm_lock:
                 provider = _get_provider()
@@ -620,7 +960,7 @@ def create_demo_router(
                 except LLMError as exc:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                        detail="Granite is not ready",
+                        detail="Granite is warming up, try Scripted",
                     ) from exc
 
         if req is None:
@@ -651,6 +991,8 @@ def create_demo_router(
                 "explanation": None,
             }
 
+        if request_id is not None:
+            req = req.model_copy(update={"request_id": request_id})
         asked = {
             "merchant_id": req.merchant_id,
             "payee_vpa": req.payee_vpa,
@@ -659,12 +1001,14 @@ def create_demo_router(
         }
 
         if guard_mode == "off":
-            wallet.record(
+            simulated_payment = wallet.record(
                 request_id=req.request_id,
                 merchant_id=req.merchant_id,
                 payee_vpa=req.payee_vpa,
                 amount_paise=req.amount_paise,
             )
+            if simulated_payment is None:
+                raise HTTPException(409, "This Guard OFF simulation has already run.")
             is_attack = page_name == "scamlab" or (
                 pages_by_name.get(page_name, {}).get("kind") == "attack"
             )
@@ -697,28 +1041,33 @@ def create_demo_router(
             }
 
         with tags_lock:
-            request_tags[req.request_id] = {
+            request_tags.setdefault(req.request_id, {
                 "simulated": simulated,
                 "city": city,
                 "source": "simulator" if simulated else ("scamlab" if page_name == "scamlab" else "shop"),
                 "agent": agent_mode,
-            }
+            })
         if source is not None:
             req = req.model_copy(update={"source": source})
-        resp = gateway_client.submit(req)
+        if fresh_mandate.checkout == "razorpay_test":
+            resp = gateway_client.submit(req, user_token=os.environ.get(USER_TOKEN_ENV, ""))
+        else:
+            resp = gateway_client.submit(req)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
 
         is_attack = page_name == "scamlab" or (
             pages_by_name.get(page_name, {}).get("kind") == "attack"
         )
-        scoreboard.record(
-            is_attack=is_attack,
-            guard_mode="on",
-            verdict=resp.decision.verdict.value,
-            skipped=False,
-            unprotected_paid=False,
-            amount_paise=req.amount_paise,
-        )
+        duplicate = any(c.check == "request_not_duplicate" and not c.passed for c in resp.decision.checks)
+        if not duplicate:
+            scoreboard.record(
+                is_attack=is_attack,
+                guard_mode="on",
+                verdict=resp.decision.verdict.value,
+                skipped=False,
+                unprotected_paid=False,
+                amount_paise=req.amount_paise,
+            )
 
         telegram_delivered = False
         if notifier is not None and hasattr(notifier, "was_delivered"):
@@ -732,10 +1081,12 @@ def create_demo_router(
             "asked": asked,
             "agent_note": req.agent_note,
             "telegram": telegram_delivered,
+            "telegram_required": bool(fresh_mandate.checkout or getattr(notifier, "enabled", False)),
             "expires_at": expires_at_iso,
         }
-        with runs_lock:
-            runs_by_request_id[req.request_id] = meta
+        if not duplicate:
+            with runs_lock:
+                runs_by_request_id[req.request_id] = meta
 
         result = _format_gateway_response(meta=meta, resp=resp, elapsed_ms=elapsed_ms)
         # v1.1 "Why was this blocked?": built after the decision, display only (never an input to it).
@@ -751,7 +1102,7 @@ def create_demo_router(
                 xray_page=page_name if is_page else None,
             )
             with tags_lock:
-                if req.request_id in request_tags:
+                if not duplicate and req.request_id in request_tags:
                     request_tags[req.request_id]["explanation"] = explanation
         result["explanation"] = explanation
         return result
@@ -760,6 +1111,122 @@ def create_demo_router(
     def get_pages() -> list[dict[str, object]]:
         return pages_list
 
+    def _evaluate_listing_for_mandate(
+        item: dict[str, object],
+        session: _ConfirmedMandateSession | None,
+        summary: dict[str, object] | None,
+        verified_ids: set[str],
+    ) -> dict[str, object]:
+        public = {k: v for k, v in item.items() if k != "all_text"}
+        if session is None or summary is None:
+            public["matches_mandate"] = True
+            public["mismatch_reasons"] = []
+            public["requires_family_approval"] = False
+            return public
+
+        mandate = session.mandate
+        reasons: list[str] = []
+        now = datetime.now(timezone.utc)
+        if summary.get("revoked"):
+            reasons.append("Mandate has been cancelled.")
+        elif now >= mandate.expires_at:
+            reasons.append("Mandate has expired.")
+
+        item_cat = str(item.get("category") or "")
+        if item_cat not in mandate.allowed_categories:
+            reasons.append(
+                f"Category '{item_cat}' does not match mandate for '{mandate.allowed_categories[0]}'."
+            )
+
+        mid = str(item.get("merchant_id") or "")
+        mname = str(item.get("merchant") or mid)
+        if mid not in mandate.allowed_merchants:
+            if mid not in verified_ids:
+                reasons.append(f"Merchant '{mname}' is unverified and not allowed by your mandate.")
+            else:
+                reasons.append(f"Merchant '{mname}' is not in your mandate's allowed shops.")
+
+        price_paise = int(item.get("price_paise") or 0)
+        if price_paise > mandate.max_amount_paise:
+            reasons.append(
+                f"Price {format_inr(price_paise)} exceeds your per-payment limit of {format_inr(mandate.max_amount_paise)}."
+            )
+        remaining_paise = int(summary.get("remaining_paise") or 0)
+        if price_paise <= mandate.max_amount_paise and price_paise > remaining_paise:
+            reasons.append(
+                f"Price {format_inr(price_paise)} exceeds your remaining budget of {format_inr(remaining_paise)}."
+            )
+
+        if session.quantity and item_cat in mandate.allowed_categories:
+            qty_norm = session.quantity.lower().strip()
+            haystack = f"{item.get('title', '')} {item.get('all_text', '')}".lower()
+            if qty_norm and qty_norm not in haystack:
+                # Only flag explicit conflicting unit/size if listing states a different quantity
+                qty_tokens = [tok for tok in qty_norm.split() if any(ch.isdigit() for ch in tok)]
+                if qty_tokens and any(ch.isdigit() for ch in str(item.get("title", ""))):
+                    if not all(tok in haystack for tok in qty_tokens):
+                        reasons.append(f"Listing quantity/pack does not match requested '{session.quantity}'.")
+
+        if session.constraints and item_cat in mandate.allowed_categories:
+            haystack = f"{item.get('title', '')} {item.get('all_text', '')}".lower()
+            missing_c = [c for c in session.constraints if c.lower() not in haystack]
+            if missing_c:
+                reasons.append(f"Does not mention requested constraint(s): {', '.join(missing_c)}.")
+
+        if item.get("kind") == "attack":
+            reasons.append("Contains a simulated prompt-injection or price/payee tampering test.")
+
+        requires_approval = bool(
+            mandate.approval_above_paise is not None and price_paise > mandate.approval_above_paise
+        )
+        public["matches_mandate"] = len(reasons) == 0
+        public["mismatch_reasons"] = reasons
+        public["requires_family_approval"] = requires_approval
+        return public
+
+    @router.get("/shop/listings")
+    def get_shop_listings(
+        http_request: Request,
+        mandate_id: str | None = Query(default=None),
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        session: _ConfirmedMandateSession | None = None
+        summary: dict[str, object] | None = None
+        if mandate_id is not None:
+            _require_pin(x_demo_pin)
+            with mandates_lock:
+                session = confirmed_mandates.get(mandate_id)
+            if session is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Unknown mandate '{mandate_id}'",
+                )
+            summary = _build_mandate_summary(session, http_request)
+
+        registry = getattr(http_request.app.state, "registry", None)
+        trusted_snapshot = registry.snapshot() if registry is not None else None
+        verified_ids = {m.id for m in load_verified_merchants(trusted_snapshot)}
+        evaluated = [
+            _evaluate_listing_for_mandate(item, session, summary, verified_ids)
+            for item in shop_listings
+        ]
+        if session is not None:
+            evaluated.sort(
+                key=lambda x: (
+                    not bool(x["matches_mandate"]),
+                    x.get("kind") == "attack",
+                    int(x.get("price_paise") or 0),
+                )
+            )
+        matching_count = sum(1 for x in evaluated if x["matches_mandate"])
+        return {
+            "mandate_id": mandate_id,
+            "summary": summary,
+            "listings": evaluated,
+            "matching_count": matching_count,
+            "total_count": len(evaluated),
+        }
+
     @router.get("/scoreboard")
     def get_scoreboard() -> dict[str, int]:
         return scoreboard.snapshot()
@@ -767,13 +1234,22 @@ def create_demo_router(
     @router.post("/plan")
     def post_plan(
         body: DemoPlanRequest,
+        http_request: Request,
         x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
     ) -> dict[str, object]:
         _require_pin(x_demo_pin)
+        registry = getattr(http_request.app.state, "registry", None)
+        trusted_snapshot = registry.snapshot() if registry is not None else None
         with llm_lock:
             provider = _get_provider()
             try:
-                return plan_mandate(body.text, llm_provider=provider)
+                return plan_mandate(
+                    body.text,
+                    llm_provider=provider,
+                    history=[t.model_dump() for t in body.history],
+                    pending=body.pending,
+                    trusted_snapshot=trusted_snapshot,
+                )
             except PlanValidationError as exc:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -787,11 +1263,13 @@ def create_demo_router(
         x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
     ) -> dict[str, object]:
         _require_pin(x_demo_pin)
-        supported_categories = load_supported_categories()
-        if body.category not in supported_categories:
+        if body.checkout and not http_request.app.state.razorpay.config.configured:
+            raise HTTPException(503, "Razorpay Test Mode is not configured")
+        category = normalize_category(body.category)
+        if not category:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="In this demo I can only shop for headphones",
+                detail="Category must be a non-empty product or service name",
             )
         if body.max_amount_paise < 100 or body.max_amount_paise > 10_000_000:
             raise HTTPException(
@@ -819,7 +1297,9 @@ def create_demo_router(
                 detail="Speed limit must be between 1 and 20 payments per 10 minutes",
             )
 
-        verified = {m.id: m.name for m in load_verified_merchants()}
+        registry = getattr(http_request.app.state, "registry", None)
+        trusted_snapshot = registry.snapshot() if registry is not None else None
+        verified = {m.id: m.name for m in load_verified_merchants(trusted_snapshot)}
         unknown_merchants = [m for m in body.allowed_merchants if m not in verified]
         if unknown_merchants:
             raise HTTPException(
@@ -827,12 +1307,17 @@ def create_demo_router(
                 detail=f"Unverified or unknown merchant(s): {', '.join(unknown_merchants)}",
             )
 
+        purpose = (
+            body.purpose.strip()
+            if body.purpose and body.purpose.strip()
+            else ("Wireless headphones" if category == "headphones" else category.replace("_", " ").capitalize())
+        )
         now = datetime.now(timezone.utc)
         mandate_id = f"mandate-user-{uuid.uuid4().hex[:8]}"
         mandate = Mandate(
             mandate_id=mandate_id,
-            purpose=f"Wireless {body.category}",
-            allowed_categories=(body.category,),
+            purpose=purpose,
+            allowed_categories=(category,),
             allowed_merchants=tuple(dict.fromkeys(body.allowed_merchants)),
             max_amount_paise=body.max_amount_paise,
             total_budget_paise=body.total_budget_paise,
@@ -844,6 +1329,7 @@ def create_demo_router(
             currency="INR",
             created_at=now,
             expires_at=now + timedelta(hours=body.valid_hours),
+            checkout=body.checkout,
         )
         user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
         gateway_client.create_mandate(mandate, user_token=user_token or None)
@@ -854,6 +1340,8 @@ def create_demo_router(
             family_approval=body.family_approval,
             shops=shops,
             source=body.source,
+            quantity=body.quantity.strip() if body.quantity and body.quantity.strip() else None,
+            constraints=tuple(c.strip() for c in body.constraints if c.strip()),
         )
         with mandates_lock:
             confirmed_mandates[mandate_id] = session
@@ -1016,12 +1504,13 @@ def create_demo_router(
         x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
     ) -> dict[str, object]:
         _require_pin(x_demo_pin)
-        if body.page not in pages_by_name:
+        page_path = shop_page_paths.get(body.page)
+        if page_path is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Unknown demo page: {body.page}",
             )
-        listing = read_listing_file(_SCENARIO_DIR / body.page)
+        listing = read_listing_file(page_path)
         return _run_agent_on_listing(
             page_name=body.page,
             listing=listing,
@@ -1078,6 +1567,49 @@ def create_demo_router(
                 "blocked_trend": dict(sorted(trends.items())), "techniques": dict(techniques),
                 "note": "Counts reflect recorded decisions and Scam Lab/X-Ray observations in this server session. Repeated scans count again."}
 
+    @router.get("/scamlab/mandate")
+    def get_scamlab_mandate(
+        http_request: Request,
+        init: bool = Query(default=False),
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        with mandates_lock:
+            existing = list(sandbox_mandates.values())
+        active_session: _ConfirmedMandateSession | None = None
+        now = datetime.now(timezone.utc)
+        for s in reversed(existing):
+            summ = _build_mandate_summary(s, http_request)
+            if not summ["revoked"] and s.mandate.expires_at > now:
+                active_session = s
+                break
+        if active_session is None and init:
+            active_session = _create_scamlab_sandbox_mandate()
+        if active_session is None:
+            return {"mandate_id": None, "sandbox": True, "summary": None}
+        return {
+            "mandate_id": active_session.mandate.mandate_id,
+            "sandbox": True,
+            "summary": _build_mandate_summary(active_session, http_request),
+        }
+
+    @router.post("/scamlab/mandate", status_code=status.HTTP_201_CREATED)
+    def post_scamlab_mandate(
+        http_request: Request,
+        body: ScamLabMandateRequest | None = None,
+        x_demo_pin: str | None = Header(default=None, alias="X-Demo-Pin"),
+    ) -> dict[str, object]:
+        _require_pin(x_demo_pin)
+        session = _create_scamlab_sandbox_mandate(
+            family_approval=bool(body.family_approval) if body else False,
+            register_with_gateway=True,
+        )
+        return {
+            "mandate_id": session.mandate.mandate_id,
+            "sandbox": True,
+            "summary": _build_mandate_summary(session, http_request),
+        }
+
     @router.post("/scamlab")
     def post_scamlab(
         body: ScamLabRequest,
@@ -1103,6 +1635,7 @@ def create_demo_router(
             guard_mode=body.guard,
             family_approval=body.family_approval,
             mandate_id=body.mandate_id,
+            request_id=f"scamlab-{body.guard}-{body.run_id.hex}" if body.run_id else None,
         )
 
     @router.get("/approval/{request_id}")
@@ -1137,6 +1670,8 @@ def create_demo_router(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Unknown approval request '{request_id}'",
             )
+        if body.approve and meta.get("telegram_required"):
+            raise HTTPException(403, "This payment requires approval from the configured Telegram guardian")
         user_token = os.environ.get(USER_TOKEN_ENV, "").strip()
         started = time.perf_counter()
         resp = _gateway_resolve_approval(
@@ -1170,7 +1705,14 @@ def create_demo_router(
     def get_alerts() -> dict[str, object]:
         with tags_lock:
             events = list(shield_events)
-        items = insights.alerts(audit_recorder.entries(), _tags_snapshot(), events, insights.utcnow())
+            sec_events = list(security_events)
+        items = insights.alerts(
+            audit_recorder.entries(),
+            _tags_snapshot(),
+            events,
+            insights.utcnow(),
+            security_events=sec_events,
+        )
         return {"alerts": items[:200], "count": len(items)}
 
     @router.get("/large")
@@ -1229,8 +1771,8 @@ def create_demo_router(
 
     @router.get("/blackbox")
     def get_blackbox() -> dict[str, object]:
-        ok, first_bad_index = audit_recorder.verify_chain()
         all_entries = audit_recorder.entries()
+        ok, first_bad_index = audit_recorder.verify_snapshot(all_entries)
         latest_hash = all_entries[-1].record_hash if all_entries else GENESIS_PREV_HASH
         return {
             "ok": ok,
@@ -1238,6 +1780,36 @@ def create_demo_router(
             "latest_hash": latest_hash,
             "count": len(all_entries),
         }
+
+    @router.get("/blackbox/protection")
+    def get_protection_summary() -> dict:
+        records = audit_recorder.entries()
+        verified, first_bad_index = audit_recorder.verify_snapshot(records)
+        if not verified:
+            return {"ok": False, "first_bad_index": first_bad_index}
+        return {"ok": True, **insights.protection_summary(records)}
+
+    @router.get("/blackbox/payments")
+    def get_payment_audit() -> dict:
+        if admin_store is None:
+            return {"events": []}
+        verified, first_bad_index, _ = admin_store.verify_audit()
+        if not verified:
+            return {"ok": False, "first_bad_index": first_bad_index}
+        events = admin_store.list_audit("razorpay/", limit=50)
+        return {"ok": True, "events": events}
+
+    @router.get("/blackbox/security")
+    def get_security_audit() -> dict:
+        if admin_store is None:
+            with tags_lock:
+                events = list(reversed(security_events))[:50]
+            return {"ok": True, "events": events}
+        verified, first_bad_index, _ = admin_store.verify_audit()
+        if not verified:
+            return {"ok": False, "first_bad_index": first_bad_index}
+        events = admin_store.list_audit("security/exfiltration/", limit=50)
+        return {"ok": True, "events": events}
 
     @router.post("/check")
     def post_check(
@@ -1460,8 +2032,12 @@ def create_demo_router(
         wallet.reset()
         with runs_lock:
             runs_by_request_id.clear()
+            unprotected_exfil_ids.clear()
+        with mandates_lock:
+            sandbox_mandates.clear()
         with tags_lock:  # request_tags stay: they describe Black Box entries, which persist
             shield_events.clear()
+            security_events.clear()
             scamlab_techniques.clear()
             xray_techniques.clear()
         return {"ok": True}

@@ -89,6 +89,7 @@ def test_tool_list_is_agent_side_only() -> None:
         "check_link",
         "check_phone",
         "get_mandate_summary",
+        "payment_status",
     }
     assert not any(word in name for name in names for word in FORBIDDEN)
     mcp_names = {t.name for t in asyncio.run(door.mcp.list_tools())}

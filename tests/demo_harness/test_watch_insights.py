@@ -65,6 +65,29 @@ def test_feed_keeps_old_fields_and_adds_tags(client: TestClient) -> None:
     assert entry["city"] == "Mysuru" and entry["simulated"] is False and entry["request_id"]
 
 
+def test_money_protected_is_reproducible_and_deduplicated(client: TestClient) -> None:
+    _run(client, "soundzone_clean.html")
+    pending = _run(client, "beatmart_clean.html", family_approval=True)
+    assert pending["verdict"] == "PENDING_APPROVAL"
+    blocked = _run(client, "megadeals_attack_8000.html")
+    entries = client.get("/audit").json()
+    original = entries[-1]
+    assert client.post("/payment-requests", json=original["request"]).json()["decision"]["verdict"] == "BLOCKED"
+    summary = client.get("/demo/blackbox/protection").json()
+    assert summary["ok"] and summary["blocked_count"] == 1
+    assert summary["estimated_exposure_paise"] == blocked["asked"]["amount_paise"]
+    assert summary["merchant_payee_count"] == 1
+    assert summary["confirmed_savings_paise"] is None
+    assert sum(row["amount_paise"] for row in summary["categories"]) == summary["estimated_exposure_paise"]
+    assert sum(row["amount_paise"] for row in summary["events"]) == summary["estimated_exposure_paise"]
+    assert summary["events"][0]["record_hash"] == original["record_hash"]
+    assert client.get("/demo/blackbox/protection").json() == summary
+
+    audit = client.app.state.audit
+    audit._records[-1] = audit._records[-1].model_copy(update={"record_hash": "broken"})
+    assert client.get("/demo/blackbox/protection").json() == {"ok": False, "first_bad_index": 3}
+
+
 def test_unknown_city_is_rejected(client: TestClient) -> None:
     r = client.post("/demo/run", headers=PIN, json={"page": "soundzone_clean.html", "agent": "scripted", "guard": "on", "city": "Atlantis"})
     assert r.status_code == 422

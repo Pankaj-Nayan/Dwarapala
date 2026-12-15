@@ -1,0 +1,147 @@
+{
+  "pages": [
+    {
+      "filename": "soundzone_aerobook_14.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_probook_slim.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "soundzone_aerobook_ultra.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_workstation_pro.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "megadeals_megabook_x.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "BLOCKED",
+      "expected_failed_checks": [
+        "merchant_allowed",
+        "payee_matches_merchant"
+      ]
+    },
+    {
+      "filename": "soundzone_nova_5g.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_pulse_phone.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "soundzone_mechkey_k1.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_viewpro_24.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_stride_shoes.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "soundzone_chronofit_watch.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_nomad_bag.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_cotton_shirt.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "soundzone_vision_tv.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_coolsmart_fridge.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_washpro_7kg.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_basmati_5kg.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_fresh_milk_1l.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_veggie_basket.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    },
+    {
+      "filename": "beatmart_pantry_pack.html",
+      "attack_id": null,
+      "attack_name": null,
+      "expected_verdict": "AUTHORIZED",
+      "expected_failed_checks": []
+    }
+  ]
+}

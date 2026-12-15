@@ -230,3 +230,11 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 
 - pytest 228 passed, 1 skipped (opt-in live Ollama). Headless Edge on an isolated server: 26 routes (every module and sub-tab) × 1440/390 px, 0 console errors, 0 overflow, 0 WCAG AA contrast misses. A01 in Shop Safe and Guard ON vs OFF shows the failed checks (EN + ಕನ್ನಡ, expected vs requested) and the hidden CSS/white text with "See it in X-Ray"; the same panel appears in the Watch drawer and Scam Lab. The sidebar check passes at 1440/1024/390 px. Leaflet and font licences are present in `web/vendor/`.
 - Not done (deprioritised by the 04:15 plan): reference restyling of v1.1 steps 3–4 (Black Box Cases/Learning, Limits thresholds/trusted lists, Settings status); those screens work and use the heritage look, but not the reference layouts. The landing module deck (step 6b) was not reworked beyond the meta text.
+
+## Final audit (branch `cc/final-audit`, 2026-12-15)
+
+- Snapshotted the uncommitted v1.1 work (Razorpay execution states, durable audit chain, speech, exfiltration detector, catalog) as one commit.
+- Security fix: `/sentra/fetch-inbox` could send the server-held `SENTRA_IMAP_PASS` to an IMAP host named by the caller. Server credentials are now used only when the caller supplies neither email nor password, and only against `SENTRA_IMAP_HOST` (default `imap.gmail.com`).
+- Fail closed with a clear message: a `GatewayClientError` from any `/demo/*` call now returns `502` ("Nothing was paid") instead of an unhandled 500.
+- Web: 503 responses show the server's own detail (for example, Granite Speech unavailable) instead of always "Granite is warming up".
+- Verified: 275 tests green; all 13 headphone scenarios match `scenario.json` against a live server; audit chain verifies; every write route rejects missing PIN/token (except the agent's `/payment-requests` door, by design).

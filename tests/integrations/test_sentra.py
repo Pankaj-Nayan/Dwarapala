@@ -209,3 +209,27 @@ def test_fetch_inbox_separates_real_and_fake_emails(monkeypatch: pytest.MonkeyPa
     # Newest first (UID 2 = PHISHING, UID 1 = SAFE)
     assert data["emails"][0]["scan"]["verdict"] == "PHISHING"
     assert data["emails"][1]["scan"]["verdict"] == "SAFE"
+
+
+def test_fetch_inbox_never_sends_server_credentials_to_caller_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    import integrations.sentra.router as sentra_router
+
+    monkeypatch.setenv("SENTRA_IMAP_USER", "owner@gmail.com")
+    monkeypatch.setenv("SENTRA_IMAP_PASS", "server-held-secret")
+    calls: list[dict] = []
+
+    def fake_fetch(**kwargs):
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(sentra_router, "fetch_and_scan_inbox", fake_fetch)
+    client = TestClient(create_demo_app())
+
+    # A caller-chosen host with a blank password must not receive the server's password.
+    probe = client.post("/sentra/fetch-inbox", headers=PIN,
+                        json={"email": "x@evil.example", "imap_host": "imap.evil.example"})
+    assert probe.status_code == 400
+    sneaky = client.post("/sentra/fetch-inbox", headers=PIN, json={"imap_host": "imap.evil.example"})
+    assert sneaky.status_code == 200
+    assert calls == [{"email_address": "owner@gmail.com", "app_password": "server-held-secret",
+                      "imap_host": "imap.gmail.com", "limit": 5}]

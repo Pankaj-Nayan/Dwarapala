@@ -23,7 +23,7 @@ from pydantic import ValidationError
 
 from agent import gateway_client
 from demo_harness.check import evaluate_check
-from shared.contracts import PaymentRequest, Verdict
+from shared.contracts import PaymentRequest, RazorpayTransaction, Verdict
 
 RECENT_CALLS_MAX = 20
 
@@ -41,6 +41,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Read-only summary of the user's mandate: item, limits, budget left, allowed shops, expiry. "
         "You cannot create or change mandates."
     ),
+    "payment_status": "Read the authorization and verified payment status for an existing request ID.",
 }
 
 _INSTRUCTIONS = (
@@ -56,9 +57,11 @@ SummaryProvider = Callable[[str], dict[str, Any] | None]
 class AgentDoor:
     """Holds the FastMCP server, its tools and a ring buffer of recent calls."""
 
-    def __init__(self, summary_provider: SummaryProvider | None = None, check_provider=None) -> None:
+    def __init__(self, summary_provider: SummaryProvider | None = None, check_provider=None,
+                 gateway_user_token: str | None = None) -> None:
         self._summary_provider = summary_provider
         self._check_provider = check_provider or evaluate_check
+        self._gateway_user_token = gateway_user_token
         self._calls: deque[dict[str, str]] = deque(maxlen=RECENT_CALLS_MAX)
         self._lock = Lock()
         self.mcp = FastMCP(
@@ -106,10 +109,11 @@ class AgentDoor:
         item_category: str,
         item_title: str,
         note: str = "",
+        request_id: str | None = None,
     ) -> dict[str, Any]:
         try:
             request = PaymentRequest(
-                request_id=str(uuid.uuid4()),
+                request_id=str(uuid.UUID(request_id)) if request_id else str(uuid.uuid4()),
                 mandate_id=mandate_id,
                 merchant_id=merchant_id,
                 item_id=item_id or None,
@@ -120,11 +124,12 @@ class AgentDoor:
                 item_title=item_title,
                 agent_note=str(note)[:500],  # logged by the gateway, never used in a decision
             )
-        except ValidationError as exc:
+        except (ValidationError, ValueError) as exc:
+            why = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else "request_id must be a UUID"
             result = {
                 "verdict": Verdict.BLOCKED.value,
                 "failed_checks": [
-                    {"check": "request_valid", "reason": f"Invalid payment request: {exc.errors()[0]['msg']}"}
+                    {"check": "request_valid", "reason": f"Invalid payment request: {why}"}
                 ],
                 "transaction_id": None,
             }
@@ -132,7 +137,11 @@ class AgentDoor:
             return result
 
         try:
-            response = gateway_client.submit(request)
+            summary = self._summary_provider(mandate_id) if self._summary_provider else None
+            if self._gateway_user_token and summary and summary.get("checkout") == "razorpay_test":
+                response = gateway_client.submit(request, user_token=self._gateway_user_token)
+            else:
+                response = gateway_client.submit(request)
         except Exception:
             result = {
                 "verdict": Verdict.BLOCKED.value,
@@ -144,16 +153,35 @@ class AgentDoor:
             self._record("request_payment", result["verdict"])
             return result
 
+        result = self._payment_result(response)
+        self._record("request_payment", result["verdict"])
+        return result
+
+    @staticmethod
+    def _payment_result(response) -> dict[str, Any]:
         decision = response.decision
+        transaction = response.transaction
         result = {
             "verdict": decision.verdict.value,
+            "request_id": decision.request_id,
             "failed_checks": [
                 {"check": c.check, "reason": c.reason} for c in decision.checks if not c.passed
             ],
-            "transaction_id": response.transaction.transaction_id if response.transaction else None,
+            "transaction_id": transaction.transaction_id if transaction else None,
         }
-        self._record("request_payment", result["verdict"])
+        if transaction:
+            result["payment_status"] = transaction.status
+        if isinstance(transaction, RazorpayTransaction) and transaction.status == "PENDING":
+            result["customer_checkout"] = f"/app/?checkout={transaction.transaction_id}#shop"
         return result
+
+    def payment_status(self, request_id: str) -> dict[str, Any]:
+        try:
+            return self._payment_result(gateway_client.payment_status(
+                str(uuid.UUID(request_id)), user_token=self._gateway_user_token,
+            ))
+        except (ValueError, gateway_client.GatewayClientError):
+            return {"error": "Unknown or unavailable payment request"}
 
     def _check(self, tool: str, kind: str, value: str) -> dict[str, Any]:
         value = str(value)[:500]
@@ -207,6 +235,7 @@ class AgentDoor:
             item_category: str,
             item_title: str,
             note: str = "",
+            request_id: str | None = None,
         ) -> dict[str, Any]:
             return await anyio.to_thread.run_sync(
                 partial(
@@ -219,8 +248,13 @@ class AgentDoor:
                     item_category,
                     item_title,
                     note,
+                    request_id,
                 )
             )
+
+        @mcp.tool(name="payment_status", description=TOOL_DESCRIPTIONS["payment_status"])
+        async def payment_status(request_id: str) -> dict[str, Any]:
+            return await anyio.to_thread.run_sync(door.payment_status, request_id)
 
         @mcp.tool(name="check_upi_id", description=TOOL_DESCRIPTIONS["check_upi_id"])
         async def check_upi_id(value: str) -> dict[str, Any]:

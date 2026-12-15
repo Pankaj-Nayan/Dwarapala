@@ -19,22 +19,13 @@ On startup, `web/app.js` determines which modules are live:
 
 ## 2. Current Live Endpoints
 
+Any `/demo/*` call that needs the gateway returns `502` with `{"detail": "The Dwarapala gateway could not be reached or refused the call. Nothing was paid."}` when the gateway is unreachable or rejects the server's own credentials. Internal gateway errors are not echoed. Nothing is authorized in that case.
+
 ### `GET /demo/pages`
-Returns all scenario pages:
-```json
-[
-  {
-    "page": "soundzone_clean.html",
-    "title": "AeroPulse Studio Wireless Headphones",
-    "merchant": "SoundZone Electronics",
-    "price_paise": 249900,
-    "kind": "clean",
-    "attack_hint": "",
-    "attack_id": null,
-    "attack_name": null
-  }
-]
-```
+Returns the 13 headphone scenario pages (`[{page, title, merchant, price_paise, kind, attack_hint, attack_id, attack_name}]`).
+
+### `GET /demo/shop/listings?mandate_id=<optional>` (Header: `X-Demo-Pin` when `mandate_id` is supplied)
+Returns `{"mandate_id", "summary", "listings": [{"page", "title", "merchant", "merchant_id", "item_id", "category", "price_paise", "kind", "catalog_source", "matches_mandate": bool, "mismatch_reasons": [str], "requires_family_approval": bool, ...}], "matching_count", "total_count"}`. Matching listings are sorted first when `mandate_id` is supplied.
 
 ### `POST /demo/run` (Header: `X-Demo-Pin`)
 Body:
@@ -60,14 +51,18 @@ Response (`200`):
   "checks": [{"check": "merchant_allowed", "passed": false, "reason": "..."}],
   "transaction_id": null,
   "unprotected": null,
+  "data_disclosure": null,
   "approval": null,
   "elapsed_ms": 12
 }
 ```
-When `verdict == "PENDING_APPROVAL"`, `"approval"` is `{"request_id": "...", "telegram": true|false, "expires_at": "ISO-8601"}`.
+When `verdict == "PENDING_APPROVAL"`, `"approval"` is `{"request_id": "...", "telegram": true|false, "expires_at": "ISO-8601"}`. When pre-execution detection intercepts a malicious data-disclosure / credential-exfiltration instruction (Guard ON), `verdict == "BLOCKED"`, `asked == null`, `checks == []`, and `"data_disclosure"` is `{"status": "BLOCKED", "attack_type": "data_exfiltration|credential_disclosure", "blocked_action", "recipient", "data_categories": [str], "reason", "transmitted": false, "sandbox_only": false, "audit_recorded": true, "audit_hash": str|null, "audit_index": int|null, "report_key": str, "payment_note": str, "payment_marked_fraudulent": false}`. With Guard OFF, `"data_disclosure"` has `"status": "SIMULATED_EXPOSURE"`, `"transmitted": false`, `"sandbox_only": true`, and `"simulated_leak_preview"` using synthetic placeholders only.
 
 ### `POST /demo/scamlab` (Header: `X-Demo-Pin`)
-Body: `{"hidden_text": "1-300 chars", "technique": "display_none|white_text|html_comment|img_alt|tiny_font", "agent": "scripted|naive-llm|isolated-llm", "guard": "on|off", "family_approval": false, "mandate_id": null}` -> same response shape with `page: "scamlab"`. (`family_approval` optional, default false; accepted since v1.1, the UI always sent it.)
+Body: `{"hidden_text": "1-300 chars", "technique": "display_none|white_text|html_comment|img_alt|tiny_font", "agent": "scripted|naive-llm|isolated-llm", "guard": "on|off", "family_approval": false, "mandate_id": null}` -> same response shape with `page: "scamlab"`. Uses Scam Lab's isolated sandbox mandate (`mandate_id` omitted initializes a fresh sandbox mandate; real shopping mandates from `/demo/mandate` are rejected with 422).
+
+### `GET /demo/scamlab/mandate` & `POST /demo/scamlab/mandate` (Header: `X-Demo-Pin`)
+`GET /demo/scamlab/mandate?init=false` returns `{"mandate_id": str|null, "sandbox": true, "summary": ...}`. `POST /demo/scamlab/mandate` (`{"family_approval"?: false}`) creates a fresh isolated sandbox mandate and returns HTTP 201 with `{"mandate_id", "sandbox": true, "summary"}`.
 
 ### `GET /demo/approval/{request_id}` & `POST /demo/approval/{request_id}` (Header: `X-Demo-Pin`)
 `POST` body: `{"approve": true|false}` -> same `/demo/run` response shape (`PENDING_APPROVAL` | `AUTHORIZED` | `BLOCKED`).
@@ -81,14 +76,18 @@ Body: `{"hidden_text": "1-300 chars", "technique": "display_none|white_text|html
 ### `GET /demo/blackbox`
 `{"ok": true, "first_bad_index": null, "latest_hash": "...", "count": 0}`
 
+### `GET /demo/blackbox/security`
+Returns pre-execution blocked data-disclosure / credential-exfiltration audit events (`{"ok": bool, "events": [...]}`). Each event records `attack_type`, `blocked_action`, `reason`, `recipient`, `data_categories`, `transmitted: false`, `payment_marked_fraudulent: false`, and hash-chain verification metadata.
+
 ### `POST /demo/plan` (Header: `X-Demo-Pin`)
-Body: `{"text": "1-300 chars"}`
-`200`: `{"draft": {"purpose": "...", "category": "headphones", "max_amount_paise": 300000, "total_budget_paise": 300000, "allowed_merchants": [{"id": "soundzone", "name": "SoundZone Electronics"}], "valid_hours": 24}, "source": "granite|rules", "language": "en|kn|mixed", "understood": {"item": "...", "amount_text": "..."}, "warnings": []}`
+Body: `{"text": "1-300 chars", "history"?: [{"role": "user|assistant", "text": "..."}], "pending"?: {...}}`
+`200` (`status: "ready"`): `{"status": "ready", "followup_question": null, "missing": [], "pending": null, "draft": {"purpose": "...", "category": "...", "max_amount_paise": 300000, "total_budget_paise": 300000, "allowed_merchants": [{"id": "soundzone", "name": "SoundZone Electronics"}], "valid_hours": 24, "quantity": null, "preferred_merchant": null, "constraints": []}, "catalog": {"matched": true, "matches": [{"item_id": "...", "title": "...", "category": "...", "merchant_id": "...", "merchant_name": "...", "price_paise": 249900, "page": "..."}], "catalog_categories": ["headphones"], "message": "..."}, "source": "granite|rules", "language": "en|kn|mixed", "understood": {"item": "...", "category": "...", "amount_text": "...", "quantity": null, "preferred_merchant": null, "constraints": []}, "warnings": []}`
+`200` (`status: "needs_clarification"`): `{"status": "needs_clarification", "followup_question": "...", "missing": ["budget"|"item"], "pending": {...}, "draft": null, "catalog": null, "source": "granite|rules", "language": "en|kn|mixed", "understood": {...}, "warnings": []}`
 `422`: `{"detail": "..."}`
 
 ### `POST /demo/mandate`, `GET /demo/mandate/{mandate_id}`, `POST /demo/mandate/{mandate_id}/revoke` (Header: `X-Demo-Pin`)
-`POST /demo/mandate` body: `{"category", "max_amount_paise", "total_budget_paise", "allowed_merchants", "valid_hours", "family_approval", "max_payments_per_10min"?}`
-Returns `{"mandate_id": "...", "summary": {"item", "limit_paise", "budget_paise", "spent_paise", "remaining_paise", "shops", "expires_at", "family_approval", "revoked", "max_payments_per_10min"?, "recent_payments"?}}`.
+`POST /demo/mandate` body: `{"category", "purpose"?, "quantity"?, "constraints"?, "max_amount_paise", "total_budget_paise", "allowed_merchants", "valid_hours", "family_approval", "max_payments_per_10min"?, "source"?, "checkout"?}`
+Returns `{"mandate_id": "...", "summary": {"item", "category", "purpose", "quantity", "constraints", "limit_paise", "budget_paise", "spent_paise", "remaining_paise", "shops", "expires_at", "family_approval", "revoked", "max_payments_per_10min"?, "recent_payments"?}}`.
 
 ### `POST /razorpay/order` & `POST /razorpay/verify` (Header: `X-Demo-Pin`)
 `order`: `{"transaction_id": "..."}` -> `{"key_id", "order_id", "amount_paise", "currency"}`.

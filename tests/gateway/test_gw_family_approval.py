@@ -298,6 +298,7 @@ def test_telegram_callbacks_and_network_failure(
             "update_id": 1,
             "callback_query": {
                 "id": "cb-wrong-chat",
+                "from": {"id": 999000111},
                 "data": approve_cb,
                 "message": {"message_id": 10, "chat": {"id": 12345}},
             },
@@ -316,6 +317,7 @@ def test_telegram_callbacks_and_network_failure(
             "update_id": 2,
             "callback_query": {
                 "id": "cb-bad-hmac",
+                "from": {"id": 999000111},
                 "data": bad_cb,
                 "message": {"message_id": 10, "chat": {"id": 999000111}},
             },
@@ -333,6 +335,7 @@ def test_telegram_callbacks_and_network_failure(
             "update_id": 3,
             "callback_query": {
                 "id": "cb-ok",
+                "from": {"id": 999000111},
                 "data": approve_cb,
                 "message": {"message_id": 10, "chat": {"id": 999000111}},
             },
@@ -367,3 +370,51 @@ def test_telegram_callbacks_and_network_failure(
     pend2 = client.post("/payment-requests", json=req2).json()
     assert pend2["decision"]["verdict"] == "PENDING_APPROVAL"
     assert notifier.was_delivered("22222222-2222-3333-4444-555555555555") is False
+
+
+
+@pytest.mark.parametrize("error_code", [400, 401, 403])
+def test_telegram_provider_errors_never_approve(monkeypatch, error_code):
+    from urllib.error import HTTPError
+
+    def failed(*args, **kwargs):
+        raise HTTPError("https://api.telegram.org/bot-secret/sendMessage", error_code, "", None, None)
+
+    monkeypatch.setattr("urllib.request.urlopen", failed)
+    notifier = TelegramNotifier(bot_token="test", guardian_chat_id="999000111", auth_secret=TEST_SECRET)
+    app = create_app(rail=_FakeRail(), clock=lambda: BASE_TIME, notifier=notifier)
+    client = TestClient(app)
+    assert client.post("/mandates", headers=USER_HEADERS, json=_mandate_payload()).status_code == 201
+    request_id = "11111111-2222-3333-4444-555555555555"
+    assert client.post("/payment-requests", json=_beatmart_req(request_id)).json()["decision"]["verdict"] == "PENDING_APPROVAL"
+    assert notifier.last_error == f"Telegram HTTP {error_code}"
+    assert not notifier.was_delivered(request_id)
+
+
+def test_telegram_poll_rejects_wrong_sender_and_denies_once(monkeypatch):
+    captured = []
+    notifier = TelegramNotifier(bot_token="test", guardian_chat_id="999000111", auth_secret=TEST_SECRET)
+    app = create_app(rail=_FakeRail(), clock=lambda: BASE_TIME, notifier=notifier)
+    notifier.set_resolver(lambda request_id, approve: app.state.approvals.resolve(request_id, approve=approve, guardian=True))
+    request_id = "11111111-2222-3333-4444-555555555555"
+    deny = build_callback_data(TEST_SECRET, "d", request_id)
+    updates = [{"update_id": sequence, "callback_query": {"id": f"query-{sequence}", "data": deny,
+        "message": {"message_id": 12, "chat": {"id": 999000111, "type": "private"}},
+        "from": {"id": sender}}} for sequence, sender in [(1, 12), (2, 999000111), (3, 999000111)]]
+
+    def transport(req, timeout=None):
+        method = req.full_url.rsplit("/", 1)[-1]
+        captured.append((method, json.loads(req.data)))
+        return _DummyHTTPResponse({"ok": True, "result": updates if method == "getUpdates" else {}})
+
+    monkeypatch.setattr("urllib.request.urlopen", transport)
+    client = TestClient(app)
+    assert client.post("/mandates", headers=USER_HEADERS, json=_mandate_payload()).status_code == 201
+    assert client.post("/payment-requests", json=_beatmart_req(request_id)).json()["decision"]["verdict"] == "PENDING_APPROVAL"
+    notifier.poll_once()
+    assert client.get("/payment-requests/" + request_id).json()["decision"]["verdict"] == "BLOCKED"
+    assert len(app.state.audit.entries()) == 2
+    assert [payload["text"] for method, payload in captured if method == "editMessageText"] == ["Denied"]
+    replies = [payload["text"] for method, payload in captured if method == "answerCallbackQuery"]
+    assert replies == ["Denied", "Already resolved or unavailable"]
+    assert app.state.store.get_spent("m-fam") == 0

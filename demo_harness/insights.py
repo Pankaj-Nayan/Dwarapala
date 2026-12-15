@@ -13,7 +13,7 @@ from typing import Any
 
 from gateway.api.routes import APPROVAL_TTL
 from gateway.audit.recorder import AuditRecord
-from shared.contracts import Verdict
+from shared.contracts import CHECK_NAMES, Verdict
 
 # Same set the app uses for the 1930 help box: signs of a scam, not just a budget miss.
 FRAUD_SIGNAL_CHECKS = frozenset(
@@ -90,6 +90,47 @@ def totals(entries: Iterable[AuditRecord], tags: Tags) -> dict[str, int]:
     return out
 
 
+def protection_summary(entries: Iterable[AuditRecord]) -> dict[str, Any]:
+    """Assign each suspicious blocked request to its highest-priority failed check."""
+    categories = (
+        ("payee_not_flagged", "Flagged payee"),
+        ("payee_matches_merchant", "Payee mismatch"),
+        ("merchant_allowed", "Unauthorized merchant"),
+        ("amount_matches_merchant_price", "Catalog price mismatch"),
+    )
+    grouped: dict[str, dict[str, Any]] = {}
+    events = []
+    seen = set()
+    for entry in entries:
+        request = entry.request
+        failed = {check.check for check in entry.decision.checks if not check.passed}
+        if request.request_id in seen or "request_not_duplicate" in failed:
+            continue
+        if entry.decision.verdict == Verdict.PENDING_APPROVAL:
+            continue
+        seen.add(request.request_id)
+        # Internal fail-closed decisions carry synthetic failed check results.
+        if entry.decision.verdict != Verdict.BLOCKED or len(failed) >= len(CHECK_NAMES):
+            continue
+        category = next((label for check, label in categories if check in failed), None)
+        if category is None:
+            continue
+        bucket = grouped.setdefault(category, {"category": category, "count": 0, "amount_paise": 0})
+        bucket["count"] += 1
+        bucket["amount_paise"] += request.amount_paise
+        events.append({"index": entry.index, "record_hash": entry.record_hash, "request_id": request.request_id,
+            "merchant_id": request.merchant_id, "payee_vpa": request.payee_vpa, "category": category,
+            "amount_paise": request.amount_paise, "decided_at": entry.decision.decided_at.isoformat()})
+    return {
+        "estimated_exposure_paise": sum(event["amount_paise"] for event in events),
+        "confirmed_savings_paise": None,
+        "blocked_count": len(events),
+        "merchant_payee_count": sum(event["category"] != "Catalog price mismatch" for event in events),
+        "categories": list(grouped.values()),
+        "events": list(reversed(events)),
+    }
+
+
 def entry_detail(rec: AuditRecord, tags: Tags) -> dict[str, Any]:
     req = rec.request
     return {
@@ -163,6 +204,7 @@ def alerts(
     shield_events: Iterable[Mapping[str, Any]],
     now: datetime,
     *,
+    security_events: Iterable[Mapping[str, Any]] = (),
     expiring_within_s: int = 120,
 ) -> list[dict[str, Any]]:
     """Alerts derived from real decisions and real Shield scans, newest first."""
@@ -196,6 +238,14 @@ def alerts(
                 "title": f"Kannada Shield flagged text (score {ev['score']}, {ev['language']}, {ev['model']})",
                 "report_key": ev.get("report_key"),
             })
+    for ev in security_events:
+        out.append({
+            "time": ev["time"], "index": ev.get("audit_index"), "request_id": ev.get("request_id"),
+            "amount_paise": None, "payee_vpa": ev.get("recipient") or None, "simulated": False,
+            "kind": "data_exfiltration", "severity": "danger",
+            "title": f"Blocked {ev.get('attack_type', 'data_exfiltration')}: {ev.get('blocked_action', 'unauthorized disclosure')}",
+            "report_key": ev.get("report_key"),
+        })
     for ap in approvals(entries, now):
         if ap["state"] == "pending" and ap["seconds_left"] <= expiring_within_s:
             out.append({

@@ -23,6 +23,7 @@ class UnprotectedWallet:
     def __init__(self) -> None:
         self._lock = Lock()
         self._payments: list[UnprotectedPayment] = []
+        self._request_ids: set[str] = set()
 
     def record(
         self,
@@ -31,7 +32,7 @@ class UnprotectedWallet:
         merchant_id: str,
         payee_vpa: str,
         amount_paise: int,
-    ) -> UnprotectedPayment:
+    ) -> UnprotectedPayment | None:
         entry = UnprotectedPayment(
             request_id=request_id,
             merchant_id=merchant_id,
@@ -40,6 +41,9 @@ class UnprotectedWallet:
             recorded_at=datetime.now(timezone.utc),
         )
         with self._lock:
+            if request_id in self._request_ids:
+                return None
+            self._request_ids.add(request_id)
             self._payments.append(entry)
         return entry
 
@@ -50,3 +54,4 @@ class UnprotectedWallet:
     def reset(self) -> None:
         with self._lock:
             self._payments.clear()
+            self._request_ids.clear()

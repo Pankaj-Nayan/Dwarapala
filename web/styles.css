@@ -733,6 +733,18 @@ body {
   font-weight: 800;
   letter-spacing: 0.03em;
 }
+.guard-switch:disabled {
+  opacity: 0.85;
+  cursor: not-allowed;
+}
+.guard-mode-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.guard-mode-note.is-off {
+  color: var(--amber-text, #f59e0b);
+}
 
 .primary-btn {
   min-height: 52px;
@@ -1921,6 +1933,9 @@ button.bar-row { cursor: pointer; }
 .nav-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .nav-item[aria-current="page"] .nav-icon { color: var(--gold); }
 .nav-text { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-ext-icon { flex: none; display: inline-flex; align-items: center; color: var(--muted); opacity: 0.85; }
+.nav-ext-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav-item-external:hover .nav-ext-icon { color: var(--gold-light); opacity: 1; }
 .nav-soon {
   flex: none; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
   color: var(--muted); border: 1px solid rgba(255, 200, 120, 0.2);
@@ -1929,7 +1944,7 @@ button.bar-row { cursor: pointer; }
 /* rail (icon-only) */
 .side-nav.is-rail { width: var(--nav-rail); }
 .side-nav.is-rail .side-nav-head { justify-content: center; padding: 14px 0 10px; }
-.side-nav.is-rail .side-nav-title, .side-nav.is-rail .nav-text, .side-nav.is-rail .nav-soon { display: none; }
+.side-nav.is-rail .side-nav-title, .side-nav.is-rail .nav-text, .side-nav.is-rail .nav-soon, .side-nav.is-rail .nav-ext-icon { display: none; }
 .side-nav.is-rail .nav-icon-btn svg { transform: rotate(180deg); }
 .side-nav.is-rail .nav-group-label { height: 0; margin: 0; padding: 0; overflow: hidden; }
 .side-nav.is-rail .nav-group { padding-top: 8px; }
@@ -2150,3 +2165,92 @@ h3, h4, .ref-panel-head h4, .why-title { font-family: var(--font-ui); font-weigh
 .kpi-strip { gap: 1px; background: var(--hair); border: 1px solid var(--hair); border-radius: var(--r); overflow: hidden; }
 .kpi-strip .kpi-tile { border: 0; border-radius: 0; background: var(--stone-850); }
 .cc-banner .kpi-strip .kpi-tile, .ref-panel .kpi-strip .kpi-tile { background: var(--stone-900); }
+
+/* Ask module: voice language selector & catalogue discovery box */
+.ask-voice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ask-voice-row #ask-voice-hint {
+  margin: 0;
+  flex: 1 1 200px;
+}
+.ask-voice-lang {
+  width: auto;
+  min-width: 190px;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.catalog-box {
+  padding: 10px 12px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--hair);
+  background: var(--stone-900);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.catalog-box.catalog-matched {
+  border-left: 3px solid var(--success-text, #38b26c);
+}
+.catalog-box.catalog-unmatched {
+  border-left: 3px solid var(--amber-text, #f59e0b);
+}
+.catalog-msg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.catalog-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text);
+}
+.catalog-item + .catalog-item {
+  margin-top: 4px;
+}
+
+/* Shop Safe: mandate-filtered groups & mismatch explanations */
+.shop-group-head {
+  padding: 10px 14px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brass-light, #f2b544);
+  background: var(--stone-900);
+  border-bottom: 1px solid var(--hair);
+}
+.shop-group-head.shop-group-mismatch {
+  color: var(--muted);
+  border-top: 1px solid var(--hair);
+}
+.shop-empty-match {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--stone-850);
+  border-bottom: 1px solid var(--hair);
+}
+.listing-table .listing-card.listing-mismatch {
+  opacity: 0.8;
+}
+.listing-table .listing-card.listing-mismatch.selected {
+  opacity: 1;
+}
+.listing-mismatch-reasons {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mismatch-reason {
+  margin: 0;
+  font-size: 12px;
+  color: var(--amber-text, #f59e0b);
+  line-height: 1.35;
+}

@@ -22,6 +22,7 @@ from shared.contracts import (
     CHECK_NAMES,
     Decision,
     PaymentRequest,
+    Verdict,
     format_inr,
 )
 
@@ -101,6 +102,7 @@ class TelegramNotifier:
         self._delivered_lock = threading.Lock()
         self._delivered_requests: set[str] = set()
         self.last_poll: str | None = None
+        self.last_error: str | None = None
 
     @property
     def enabled(self) -> bool:
@@ -130,6 +132,12 @@ class TelegramNotifier:
             raise RuntimeError(f"Telegram API {method} returned ok=false")
         return parsed
 
+    def _note_error(self, error: Exception) -> None:
+        if isinstance(error, urllib.error.HTTPError):
+            self.last_error = f"Telegram HTTP {error.code}"
+        else:
+            self.last_error = "Telegram request failed"
+
     def notify_pending(
         self,
         request: PaymentRequest,
@@ -140,16 +148,25 @@ class TelegramNotifier:
         if not self.enabled:
             return False
 
-        approve_data = build_callback_data(self._auth_secret, "a", request.request_id)
-        deny_data = build_callback_data(self._auth_secret, "d", request.request_id)
+        if not self._guardian_chat_id.isascii() or not self._guardian_chat_id.isdecimal():
+            self.last_error = "Guardian chat ID must be a private Telegram user ID"
+            return False
+        try:
+            approve_data = build_callback_data(self._auth_secret, "a", request.request_id)
+            deny_data = build_callback_data(self._auth_secret, "d", request.request_id)
+        except ValueError:
+            self.last_error = "Request ID does not fit the Telegram approval button"
+            return False
 
         text = (
             f"Dwarapala Family Approval Needed\n"
-            f"Item: {request.item_title}\n"
+            f"Transaction request: {request.request_id}\n"
+            f"Item: {request.item_title[:300]}\n"
             f"Shop: {request.merchant_id}\n"
             f"Amount: {format_inr(request.amount_paise)}\n"
             f"Payee: {request.payee_vpa}\n"
             f"Status: All {len(CHECK_NAMES)} checks passed\n"
+            "Reason: The amount exceeds this mandate's family approval threshold.\n"
             f"Expires: {expires_at.isoformat()}"
         )
         payload = {
@@ -165,8 +182,9 @@ class TelegramNotifier:
             },
         }
         try:
-            self._call_api("sendMessage", payload, timeout=10)
-        except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError, RuntimeError):
+            self._call_api("sendMessage", payload, timeout=4)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._note_error(exc)
             _logger.warning(
                 "telegram_send_failed request_id=%s", request.request_id
             )
@@ -174,6 +192,7 @@ class TelegramNotifier:
 
         with self._delivered_lock:
             self._delivered_requests.add(request.request_id)
+        self.last_error = None
         return True
 
     def process_update(self, update: dict[str, Any]) -> None:
@@ -192,6 +211,11 @@ class TelegramNotifier:
         chat_id = str(chat.get("id", ""))
         if chat_id != str(self._guardian_chat_id):
             return
+        sender = callback.get("from")
+        if not isinstance(sender, dict) or str(sender.get("id")) != chat_id:
+            return
+        if chat.get("type", "private") != "private":
+            return
 
         data = callback.get("data")
         if not isinstance(data, str):
@@ -203,12 +227,17 @@ class TelegramNotifier:
         action, request_id = verified
         approve = action == "a"
 
-        if self._resolve_callback is not None:
-            try:
-                self._resolve_callback(request_id, approve)
-            except Exception:
-                _logger.warning("approval_resolve_failed request_id=%s", request_id)
-                return
+        if self._resolve_callback is None:
+            return
+        resolved = True
+        try:
+            response = self._resolve_callback(request_id, approve)
+            verdict = getattr(getattr(response, "decision", None), "verdict", None)
+            result = ("Approved" if verdict == Verdict.AUTHORIZED else
+                      "Payment remained blocked" if approve else "Denied")
+        except Exception:
+            resolved = False
+            result = "Already resolved or unavailable"
 
         callback_id = callback.get("id")
         if callback_id:
@@ -217,21 +246,21 @@ class TelegramNotifier:
                     "answerCallbackQuery",
                     {
                         "callback_query_id": callback_id,
-                        "text": "Approved" if approve else "Denied",
+                        "text": result,
                     },
                 )
             except Exception:
                 pass
 
         message_id = message.get("message_id")
-        if message_id is not None:
+        if resolved and message_id is not None:
             try:
                 self._call_api(
                     "editMessageText",
                     {
                         "chat_id": self._guardian_chat_id,
                         "message_id": message_id,
-                        "text": "Approved" if approve else "Denied",
+                        "text": result,
                     },
                 )
             except Exception:
@@ -274,7 +303,8 @@ class TelegramNotifier:
                 OSError,
                 ValueError,
                 RuntimeError,
-            ):
+            ) as exc:
+                self._note_error(exc)
                 _logger.warning("telegram_poll_error retrying_in=%.1fs", backoff)
                 self._stop_event.wait(backoff)
                 backoff = min(backoff * 2.0, _MAX_BACKOFF_SECONDS)

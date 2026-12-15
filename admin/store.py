@@ -5,8 +5,7 @@ settings; the trusted-list overlay (flagged VPAs, catalogue prices); Check
 Before Pay QR history; cases with their reports and notes; analyst labels.
 
 The file lives in DWARAPALA_DATA_DIR (default ``data/``, git-ignored). Tests
-pass ``":memory:"``. The Black Box (gateway audit) is never stored or reset
-here.
+pass ``":memory:"``. Gateway decisions have a separate append-only chain.
 """
 from __future__ import annotations
 
@@ -43,6 +42,7 @@ CREATE TABLE IF NOT EXISTS admin_audit (
     prev_hash TEXT NOT NULL,
     record_hash TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gateway_audit (idx INTEGER PRIMARY KEY, record_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS flagged_overlay (vpa TEXT PRIMARY KEY, op TEXT NOT NULL CHECK (op IN ('add','remove')));
 CREATE TABLE IF NOT EXISTS catalog_overlay (
@@ -89,7 +89,7 @@ def _record_hash(prev_hash: str, fields: dict[str, Any]) -> str:
 
 
 def default_db_path() -> str:
-    data_dir = Path(os.environ.get(DATA_DIR_ENV, "").strip() or "data")
+    data_dir = Path(os.environ.get(DATA_DIR_ENV, "").strip() or Path(__file__).resolve().parents[1] / "data")
     data_dir.mkdir(parents=True, exist_ok=True)
     return str(data_dir / DB_FILENAME)
 
@@ -148,6 +148,15 @@ class AdminStore:
         with self._lock:
             rows = self._conn.execute("SELECT payload_json FROM evidence ORDER BY rowid DESC").fetchall()
         return [json.loads(row[0]) for row in rows]
+
+    def gateway_audit_records(self) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT record_json FROM gateway_audit ORDER BY idx").fetchall()
+        return [row[0] for row in rows]
+
+    def append_gateway_audit(self, index: int, record_json: str) -> None:
+        with self._tx() as conn:
+            conn.execute("INSERT INTO gateway_audit VALUES (?, ?)", (index, record_json))
 
     # ---------- admin audit (append-only, hash-chained) ----------
 
@@ -458,9 +467,10 @@ class AdminStore:
     def reset_admin_data(self, *, audit: dict[str, Any], preserve_configuration: bool = False) -> dict[str, Any]:
         """Clear cases, labels, settings, overlays and QR history. The admin audit is kept."""
         with self._tx() as conn:
-            tables = ["case_notes", "case_reports", "cases", "labels", "qr_history", "evidence"]
+            tables = ["case_notes", "case_reports", "cases", "labels", "qr_history"]
             if not preserve_configuration:
                 tables.extend(["settings", "flagged_overlay", "catalog_overlay"])
             for table in tables:
                 conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
+            conn.execute("DELETE FROM evidence WHERE kind NOT IN ('razorpay_intent', 'razorpay_order', 'razorpay_webhook')")
             return self._append_audit(conn, **audit)

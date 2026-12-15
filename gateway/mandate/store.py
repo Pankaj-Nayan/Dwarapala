@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from collections.abc import Iterable
 from threading import Lock
 
 from gateway.passport import PassportRecord
@@ -23,13 +24,14 @@ def _has_timezone(dt: datetime) -> bool:
 class MandateStore:
     """Thread-safe in-memory store for mandates, cumulative spend, and request IDs."""
 
-    def __init__(self) -> None:
+    def __init__(self, seen_requests: Iterable[str] = ()) -> None:
         self._lock = Lock()
         self._mandates: dict[str, Mandate] = {}
         self._spent_paise: dict[str, int] = {}
+        self._budget_holds: dict[str, dict[str, int]] = {}
         self._revoked_mandates: set[str] = set()
         self._mandate_locks: dict[str, Lock] = {}
-        self._seen_request_ids: set[str] = set()
+        self._seen_request_ids = set(seen_requests)
         # mandate_id -> {request_id: time} of executed (or approval-reserved) payments,
         # used by the within_payment_rate circuit breaker.
         self._payment_times: dict[str, dict[str, datetime]] = {}
@@ -100,9 +102,31 @@ class MandateStore:
             return mandate_id in self._revoked_mandates
 
     def get_spent(self, mandate_id: str) -> int:
-        """Return cumulative settled spend in paise for the given mandate."""
+        """Return budget committed by settled spending and outstanding reservations."""
         with self._lock:
-            return self._spent_paise.get(mandate_id, 0)
+            return self._spent_paise.get(mandate_id, 0) + sum(self._budget_holds.get(mandate_id, {}).values())
+
+    def reserved_budget(self, mandate_id: str) -> int:
+        with self._lock:
+            return sum(self._budget_holds.get(mandate_id, {}).values())
+
+    def payment_budget_hold(self, mandate_id: str, request_id: str) -> int:
+        with self._lock:
+            return self._budget_holds.get(mandate_id, {}).get(request_id, 0)
+
+    def reserve_payment_budget(self, mandate_id: str, request_id: str, amount_paise: int) -> None:
+        with self._lock:
+            self._budget_holds.setdefault(mandate_id, {})[request_id] = amount_paise
+
+    def finish_payment_budget(self, mandate_id: str, request_id: str, *, captured: bool) -> None:
+        with self._lock:
+            amount = self._budget_holds.get(mandate_id, {}).pop(request_id, None)
+            if amount is None:
+                return
+            if captured:
+                self._spent_paise[mandate_id] += amount
+            else:
+                self._payment_times.get(mandate_id, {}).pop(request_id, None)
 
     def add_spend(self, mandate_id: str, amount_paise: int) -> int:
         """Increment cumulative spend after a successful transaction or reservation."""
@@ -138,11 +162,11 @@ class MandateStore:
         with self._lock:
             self._payment_times.get(mandate_id, {}).pop(request_id, None)
 
-    def count_payments_since(self, mandate_id: str, since: datetime) -> int:
+    def count_payments_since(self, mandate_id: str, since: datetime, *, exclude: str | None = None) -> int:
         """Number of recorded payments for the mandate at or after `since`."""
         with self._lock:
             times = self._payment_times.get(mandate_id, {})
-            return sum(1 for t in times.values() if t >= since)
+            return sum(1 for request_id, at in times.items() if request_id != exclude and at >= since)
 
     def consume_request_id(self, request_id: str) -> bool:
         """Mark request_id as seen and return True if it was already seen."""

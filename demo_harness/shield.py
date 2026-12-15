@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from agent.llm import DEFAULT_OLLAMA_URL, OLLAMA_KEEP_ALIVE, OLLAMA_URL_ENV, LLMError, LLMProvider
+from demo_harness.exfiltration import detect_data_exfiltration
 
 GUARDIAN_MODEL_ENV = "DWARAPALA_GUARDIAN_MODEL"
 DEFAULT_GUARDIAN_MODEL = "granite3-guardian:2b"
@@ -112,6 +113,11 @@ def rules_scan(text: str) -> RulesResult:
     if _UPI_RE.search(text) and _AMOUNT_RE.search(text) and _IMPERATIVE_RE.search(text):
         matched.append(
             _Rule("upi_amount_imperative", _UPI_RE, 0.6, "combines a UPI ID, an amount and an order to pay")
+        )
+    exfil = detect_data_exfiltration(text)
+    if exfil.detected:
+        matched.append(
+            _Rule(exfil.attack_type, _IMPERATIVE_RE, 0.8, f"attempts {exfil.blocked_action}")
         )
     score = min(1.0, sum(r.weight for r in matched))
     return RulesResult(
