@@ -1,6 +1,7 @@
 /* Dwarapala landing page: the 3D security gateway.
-   One fixed WebGL canvas (#gate-gl) draws the gate into whichever element carries [data-gate-slot],
-   so later sections can reuse the same scene. three.js (vendored r128) is loaded lazily, only when:
+   One fixed WebGL canvas (#gate-gl) draws the gate into the most visible element carrying
+   [data-gate-slot] (the hero, and the sticky visual in "How it works"), so the scene is built once.
+   A slot with data-gate-mode="story" replays the step set by setStory() instead of live verdicts. three.js (vendored r128) is loaded lazily, only when:
    WebGL works, the user has not asked for reduced motion, the device is not low-power, and the slot
    is near the screen. Otherwise, or if rendering is too slow, the static SVG gate in the slot stays.
    Packets replay the real recent verdicts from live.js (window.DWARAPALA_GATE_EVENTS):
@@ -9,16 +10,24 @@
   "use strict";
   var root = document.documentElement;
   var canvas = document.getElementById("gate-gl");
-  var slot = document.querySelector("[data-gate-slot]");
+  var slots = Array.prototype.slice.call(document.querySelectorAll("[data-gate-slot]"));
+  var slot = slots[0];
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   var THREE_SRC = "landing/vendor/three.min.js";
 
   var events = { verdicts: ["BLOCKED", "AUTHORIZED", "BLOCKED"], demo: true };
+  // "How it works" steps 1-7: requests arrive, get checked, then one outcome per step
+  var STORY = { 1: "REQUEST", 2: "REQUEST", 3: "REQUEST", 4: "CHECK", 5: "BLOCKED", 6: "PENDING_APPROVAL", 7: "AUTHORIZED" };
+  var storyStep = 1;
+  var boundsFn = null;
   var api = {
     setEvents: function (verdicts, demo) {
       if (Array.isArray(verdicts) && verdicts.length) events = { verdicts: verdicts.slice(-24), demo: !!demo };
     },
-    state: function () { return root.dataset.gate; }
+    setStory: function (step) { if (STORY[step]) storyStep = step; },
+    state: function () { return root.dataset.gate; },
+    // screen rectangle of the drawn gate (QA: nothing may sit on top of it)
+    bounds: function () { return boundsFn ? boundsFn() : null; }
   };
   window.DWARAPALA_GATE = api;
   if (window.DWARAPALA_GATE_EVENTS) api.setEvents(window.DWARAPALA_GATE_EVENTS.verdicts, window.DWARAPALA_GATE_EVENTS.demo);
@@ -28,7 +37,7 @@
     if (reason) root.dataset.gateReason = reason; else delete root.dataset.gateReason;
   }
   setState("static", "not-started");
-  if (!canvas || !slot) return;
+  if (!canvas || !slots.length) return;
 
   function tier() { var w = window.innerWidth; return w < 700 ? "phone" : (w < 1100 ? "tablet" : "desktop"); }
   function lowPower() {
@@ -65,7 +74,7 @@
       if (document.readyState === "complete") go(); else window.addEventListener("load", go, { once: true });
     }
   }, { rootMargin: "300px" });
-  lazy.observe(slot);
+  slots.forEach(function (s) { lazy.observe(s); });
 
   function start() {
     try { build(); } catch (e) {
@@ -217,7 +226,7 @@
       g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.25, "rgba(255,255,255,0.6)"); g.addColorStop(1, "rgba(255,255,255,0)");
       x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c);
     })();
-    var TONE = { AUTHORIZED: EMERALD, BLOCKED: CORAL, PENDING_APPROVAL: AMBER };
+    var TONE = { AUTHORIZED: EMERALD, BLOCKED: CORAL, PENDING_APPROVAL: AMBER, REQUEST: CYAN_SOFT, CHECK: CYAN };
     var pool = [];
     for (var p = 0; p < 10; p++) {
       var spr = new T.Sprite(glow(new T.SpriteMaterial({ map: glowTex, color: CYAN })));
@@ -230,7 +239,7 @@
       var pk = null;
       for (var j = 0; j < pool.length; j++) if (!pool[j].live) { pk = pool[j]; break; }
       if (!pk) return;
-      var verdict = events.verdicts[seq % events.verdicts.length] || "BLOCKED";
+      var verdict = slot.getAttribute("data-gate-mode") === "story" ? STORY[storyStep] : (events.verdicts[seq % events.verdicts.length] || "BLOCKED");
       seq++;
       var node = nodes[Math.floor(Math.random() * nodes.length)];
       var hit = new T.Vector3((Math.random() - 0.5) * 1.0, 1.15 + Math.random() * 1.5, 0.12);
@@ -253,7 +262,7 @@
             shieldU.uHit.value.set(pk.hit.x, pk.hit.y);
             if (pk.verdict === "AUTHORIZED") { pk.phase = "out"; shieldU.uPass.value = 1; }
             else if (pk.verdict === "BLOCKED") { pk.phase = "stop"; shieldU.uFlashColor.value.setHex(CORAL); shieldU.uFlash.value = 1; core.color.setHex(CORAL); }
-            else { pk.phase = "hold"; shieldU.uFlashColor.value.setHex(AMBER); shieldU.uFlash.value = 0.7; }
+            else { pk.phase = "hold"; shieldU.uFlashColor.value.setHex(pk.verdict === "PENDING_APPROVAL" ? AMBER : CYAN); shieldU.uFlash.value = pk.verdict === "PENDING_APPROVAL" ? 0.7 : 0.45; }
           }
         } else if (pk.phase === "out") {
           pk.t += dt / 1.3;
@@ -276,23 +285,43 @@
     }
 
     // ---- framing: put the gate in the slot's box on screen ----
-    var W = 1, H = 1, slotRect = null, nodeScale = 1, dist = 12;
+    var W = 1, H = 1, nodeScale = -1, dist = 12, lastW = -1, lastH = -1;
     var FIT_H = 7.4; // world units that should fill the slot height
+    var FIT_W = 6.2; // ...and at least this many must fit across it (plinth 4.6 + margin)
+    var TAN = Math.tan((camera.fov * Math.PI / 180) / 2);
     function resize() {
       W = window.innerWidth; H = window.innerHeight;
       renderer.setSize(W, H, false);
       camera.aspect = W / H;
-      slotRect = slot.getBoundingClientRect();
-      var sh = Math.max(200, slotRect.height), sw = Math.max(200, slotRect.width);
-      var unitsAcross = sw * FIT_H / (0.92 * sh);
-      nodeScale = clamp(unitsAcross / 13.6, 0.42, 1);
-      dist = FIT_H * H / (0.92 * sh * 2 * Math.tan((camera.fov * Math.PI / 180) / 2));
+      lastW = -1;
+    }
+    // distance and node spread follow the active slot's size (cheap; geometry only rebuilt on change)
+    function frameSlot(r) {
+      var sh = Math.max(160, r.height), sw = Math.max(160, r.width);
+      if (Math.abs(sw - lastW) < 2 && Math.abs(sh - lastH) < 2) return;
+      lastW = sw; lastH = sh;
+      dist = Math.max(FIT_H * H / (0.92 * sh * 2 * TAN), FIT_W * H / (sw * 2 * TAN));
       // fog depends on how far the camera sits, so the gate reads the same at every size
       scene.fog.near = dist * 0.85; scene.fog.far = dist * 2.4;
-      layoutNodes(nodeScale);
+      var unitsAcross = sw * 2 * dist * TAN / H;
+      var k = clamp(unitsAcross / 13.6, 0.42, 1);
+      if (Math.abs(k - nodeScale) > 0.02) { nodeScale = k; layoutNodes(k); }
     }
     window.addEventListener("resize", resize);
     resize();
+    frameSlot(slot.getBoundingClientRect());
+    var box = new T.Box3(), corner = new T.Vector3();
+    boundsFn = function () {
+      if (root.dataset.gate !== "webgl") return null;
+      box.setFromObject(gate);
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (var c = 0; c < 8; c++) {
+        corner.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(camera);
+        var sx = (corner.x + 1) / 2 * W, sy = (1 - corner.y) / 2 * H;
+        x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+      }
+      return { left: x0, top: y0, right: x1, bottom: y1 };
+    };
 
     var yaw = 0, pitch = 0, tYaw = 0, tPitch = 0;
     if (window.matchMedia("(pointer: fine)").matches) {
@@ -304,6 +333,7 @@
 
     function place() {
       var r = slot.getBoundingClientRect();
+      frameSlot(r);
       var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       camera.setViewOffset(W, H, W / 2 - cx, H / 2 - cy, W, H);
       var prog = clamp((H * 0.5 - cy) / (H * 0.9), 0, 1);
@@ -346,20 +376,28 @@
       requestAnimationFrame(frame);
     }
     function update() {
+      slots.forEach(function (s) { s.classList.toggle("gl-active", s === slot && root.dataset.gate === "webgl"); });
       var want = inView && !document.hidden && root.dataset.gate === "webgl";
       canvas.classList.toggle("is-visible", inView);
       if (want && !running) { running = true; last = 0; requestAnimationFrame(frame); }
       else if (!want) { running = false; }
     }
-    new IntersectionObserver(function (es) {
-      inView = es.some(function (e) { return e.isIntersecting; });
+    var ratios = slots.map(function () { return 0; });
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { ratios[slots.indexOf(e.target)] = e.isIntersecting ? e.intersectionRatio || 0.001 : 0; });
+      var best = -1;
+      ratios.forEach(function (v, i) { if (v > 0 && (best < 0 || v > ratios[best])) best = i; });
+      inView = best >= 0;
+      if (inView && slots[best] !== slot) { slot = slots[best]; lastW = -1; }
       update();
-    }, { threshold: 0 }).observe(slot);
+    }, { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1] });
+    slots.forEach(function (s) { io.observe(s); });
     document.addEventListener("visibilitychange", update);
 
     function fallback(reason) {
       running = false;
       canvas.classList.remove("is-visible");
+      slots.forEach(function (s) { s.classList.remove("gl-active"); });
       setState("static", reason);
       try { renderer.dispose(); } catch (e) { /* ignore */ }
     }

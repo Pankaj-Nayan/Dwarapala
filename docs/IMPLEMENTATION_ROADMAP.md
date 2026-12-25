@@ -262,3 +262,12 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - `formatInr` joins "Rs" and the number with a no-break space, so a client-formatted amount never splits across lines (tables, KPI tiles, Black Box and Limits text). `keepMoney()` does the same, for display only, to server reason text in the Watch live table.
 - CSS: amount elements (`.cell-amount`, `.listing-price`, `.kpi-value`, drawer/inspector/popup amounts) are `nowrap`. `.cell-amount` has a 7.5rem minimum, and the Shop Safe price column grows from a fixed 104px to `minmax(9.5rem, auto)`. KPI values longer than nine characters scale to their tile (container query) instead of breaking.
 - QA: a probe that measures every rendered "Rs …"/"₹…" amount for line breaks found 38 wrapped amounts at 1440/1024 px before (Shop Safe prices, Watch KPI totals, Watch reason text) and 0 after, in live and `?mock=1`. There were no clipped amounts and no overflow on Shop Safe, Watch (Overview, Live, Large payments), Black Box and Limits.
+## UI redesign, stage 3: scroll story (branch `ui/stage-3-scroll-story`, 2026-12-25)
+
+- AD-23: three sections replace "Money moves…", "The new scam" and "Simple rules, carved in code" on the landing page.
+  - **The problem:** A01 told in four steps beside a sticky frame: your request, the listing a person sees, the hidden instruction the agent reads (quoted from the scenario page), and the ₹8,000 paid with the guard off.
+  - **The solution:** user intent → AI agent → MCP tool access → Dwarapala security gate → allow / block / step-up. The live check count (`#st-checks`) moved here.
+  - **How it works:** seven steps that follow the real flow in `gateway/api/routes.py`, beside a sticky gate and a status card listing the checks in gateway order. The card's A01 step marks the six failed checks.
+- `gate.js`: one scene, several slots (the hero and "How it works"). A story mode replays the step being read, the camera fits by height and width, and `bounds()` exposes the drawn gate's screen rectangle for QA. The SVG fallback is one `<symbol>` used by both slots.
+- Hero: from 1280 px the gate and the decision panels have their own columns; below that they stack. Measured overlap between the panels and the gate is 0 at 1440, 1366, 1280, 1100, 768, 390 and 360 px, with WebGL, with reduced motion and without WebGL.
+- Phones: the A01 frame and the "How it works" card stick under the nav while the steps scroll.
