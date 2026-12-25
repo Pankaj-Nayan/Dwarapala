@@ -121,8 +121,13 @@
     return sessionStorage.getItem(PIN_STORAGE_KEY) || "";
   }
 
+  var pinReturnFocus = null;
+
   function showPinModal(message) {
     var overlay = document.getElementById("pin-overlay");
+    if (overlay.classList.contains("hidden")) {
+      pinReturnFocus = document.activeElement;
+    }
     var msg = document.getElementById("pin-message");
     var input = document.getElementById("pin-input");
     msg.textContent = message || "Enter the one-time demo PIN to authorize shopping runs.";
@@ -133,6 +138,10 @@
 
   function hidePinModal() {
     document.getElementById("pin-overlay").classList.add("hidden");
+    if (pinReturnFocus && typeof pinReturnFocus.focus === "function" && document.contains(pinReturnFocus)) {
+      pinReturnFocus.focus();
+    }
+    pinReturnFocus = null;
   }
 
   function updatePinBadge() {
@@ -1979,20 +1988,30 @@
     scoreboardTimer = setTimeout(pollScoreboard, delayMs);
   }
 
+  // Labelled figures (textContent only): tried, blocked by Dwarapala, would have been paid without it.
+  function renderScoreboardStrip(strip, sb) {
+    clearNode(strip);
+    strip.appendChild(el("span", "sb-title", labelText("Demo scoreboard", "ಡೆಮೊ ಅಂಕಪಟ್ಟಿ")));
+    [
+      ["", sb.attacks_tried, labelText("attacks tried", "ದಾಳಿ ಪ್ರಯತ್ನಗಳು")],
+      ["sb-ok", sb.attacks_blocked, labelText("blocked by Dwarapala", "ದ್ವಾರಪಾಲ ತಡೆದದ್ದು")],
+      ["sb-bad", sb.attacks_paid_without_guard, labelText("would have been paid without it", "ಇದಿಲ್ಲದೆ ಪಾವತಿಯಾಗುತ್ತಿತ್ತು")]
+    ].forEach(function (item) {
+      var span = el("span", "sb-item " + item[0]);
+      span.appendChild(el("b", "", String(item[1] || 0)));
+      span.appendChild(document.createTextNode(" " + item[2]));
+      strip.appendChild(span);
+    });
+  }
+
   async function pollScoreboard() {
     var shopStrip = document.getElementById("shop-scoreboard");
     var feedStrip = document.getElementById("feed-scoreboard");
     try {
       var sb = await apiCall("GET", "/demo/scoreboard", undefined, false);
-      var text =
-        "Attacks tried " +
-        (sb.attacks_tried || 0) +
-        " · Blocked " +
-        (sb.attacks_blocked || 0) +
-        " · Would have been paid without Dwarapala " +
-        (sb.attacks_paid_without_guard || 0);
-      shopStrip.textContent = text;
-      feedStrip.textContent = text;
+      [shopStrip, feedStrip].forEach(function (strip) {
+        renderScoreboardStrip(strip, sb);
+      });
       shopStrip.classList.remove("hidden");
       feedStrip.classList.remove("hidden");
       scheduleScoreboardPoll(3000);
@@ -3485,6 +3504,19 @@
 
     document.getElementById("pin-status-btn").addEventListener("click", function () {
       showPinModal("Update your demo PIN.");
+    });
+
+    // The modal never blocks: the request that needed a PIN has already stopped, so closing is safe.
+    document.getElementById("pin-cancel").addEventListener("click", hidePinModal);
+    document.getElementById("pin-overlay").addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) {
+        hidePinModal();
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !document.getElementById("pin-overlay").classList.contains("hidden")) {
+        hidePinModal();
+      }
     });
 
     document.getElementById("pin-form").addEventListener("submit", function (e) {
