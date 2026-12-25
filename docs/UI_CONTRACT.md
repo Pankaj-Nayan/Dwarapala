@@ -71,7 +71,9 @@ Body: `{"hidden_text": "1-300 chars", "technique": "display_none|white_text|html
 `{"entries": [{"index": 0, "time": "ISO-8601", "merchant_id": "...", "payee_vpa": "...", "amount_paise": 249900, "verdict": "AUTHORIZED|BLOCKED", "failed": [{"check": "...", "reason": "..."}]}], "last_index": 0}`
 
 ### `GET /demo/scoreboard`
-`{"runs": 0, "attacks_tried": 0, "attacks_blocked": 0, "attacks_paid_without_guard": 0, "legit_allowed": 0, "legit_blocked": 0}`
+`{"runs": 0, "attacks_tried": 0, "attacks_blocked": 0, "blocked_attack_amount_paise": 0, "attacks_paid_without_guard": 0, "legit_allowed": 0, "legit_blocked": 0}`
+
+`blocked_attack_amount_paise` (integer paise) is the total amount of the attack requests that were blocked. The server already returned it; it is documented here since the UI redesign.
 
 ### `GET /demo/blackbox`
 `{"ok": true, "first_bad_index": null, "latest_hash": "...", "count": 0}`

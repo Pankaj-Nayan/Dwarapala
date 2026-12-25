@@ -271,3 +271,13 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - `gate.js`: one scene, several slots (the hero and "How it works"). A story mode replays the step being read, the camera fits by height and width, and `bounds()` exposes the drawn gate's screen rectangle for QA. The SVG fallback is one `<symbol>` used by both slots.
 - Hero: from 1280 px the gate and the decision panels have their own columns; below that they stack. Measured overlap between the panels and the gate is 0 at 1440, 1366, 1280, 1100, 768, 390 and 360 px, with WebGL, with reduced motion and without WebGL.
 - Phones: the A01 frame and the "How it works" card stick under the nav while the steps scroll.
+
+## UI redesign, stage 4: features, real attack demo, Command Center, CTA (branch `ui/stage-4-features-demo`, 2026-12-25)
+
+- AD-24, landing sections 5–8:
+  - **Features:** an editorial numbered list of seven protections (Mandate Passport, Guard ON vs OFF, Gate Watch, Check Before Pay, Kannada Shield, Black Box, Agent Door), each linked to its screen, plus "Also in the app" links for the other seven modules. All 14 get Live or Coming soon from `/demo/capabilities`.
+  - **Real attack demo:** guard OFF and guard ON side by side. By default it shows the recorded A01 run, labelled "Demonstration". "Run it live" asks for the demo PIN, then runs `POST /demo/run` twice (off, then on) and fills both sides from the real responses.
+  - **Command Center preview:** `/demo/overview` totals, Black Box chain state and latest hash, and the last six decisions from `/demo/feed`, in a solid table with a sticky header. When offline it shows "—" and says so.
+  - **CTA:** "Let AI Move Fast. Without Losing Control.", reusing the shared gate scene.
+- Removed: the vault scene, the Protected/Exposed switch and the scroll-linked CSS 3D module deck (with its one static `innerHTML`). `landing.js` no longer writes any HTML.
+- UI_CONTRACT: documented `blocked_attack_amount_paise` in `GET /demo/scoreboard` (the server already returned it).

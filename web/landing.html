@@ -56,7 +56,7 @@
     <svg class="logo-mark" width="22" height="25" viewBox="0 0 96 110" fill="none" stroke="currentColor" stroke-width="7" aria-hidden="true"><path d="M8 106V44C8 22 26 6 48 6s40 16 40 38v62"/><path d="M22 106V48c0-14 12-26 26-26s26 12 26 26v58"/><path d="M48 22v84"/><path d="M2 106h92"/></svg>
     <b>Dwarapala</b><span lang="kn">ದ್ವಾರಪಾಲ</span>
   </a>
-  <nav aria-label="Sections"><a href="#problem">The problem</a><a href="#solution">Solution</a><a href="#how">How it works</a><a href="#vault">Live attack</a></nav>
+  <nav aria-label="Sections"><a href="#problem">The problem</a><a href="#how">How it works</a><a href="#features">Features</a><a href="#attack">Live attack</a><a href="#command">Command Center</a></nav>
   <a class="btn btn-ghost btn-sm" href="./">Open the app</a>
 </header>
 
@@ -279,33 +279,160 @@
   </div>
 </section>
 
-<section id="vault" data-s>
-<div class="stick"><div class="copy">
-<div class="kicker">The doorkeeper</div>
-<h2>The vault opens only for what you asked for.</h2>
-<ol class="steps" id="steps"><li>Lock signed</li><li>Real ₹1,999 checked and allowed</li><li class="last">Scam ₹8,000 arrives</li></ol>
-<div class="status stage-note"><div class="good"><b>Door shut.</b> ₹8,000 stayed with you. The shop is not in your lock, the payee is on the risk list and the price is wrong, so plain code said no.</div><div class="bad"><b>No doorkeeper.</b> The agent paid ₹8,000 to refund.desk7@mockupi. No PIN, no alert.</div></div>
-<div class="row"><button class="btn btn-primary" id="live-run" type="button">Run this attack live</button><a class="btn btn-ghost" href="./#compare">Side by side</a></div>
-<form id="live-pin" class="livepin" hidden><input id="live-pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Demo PIN" aria-label="Demo PIN"><button class="btn btn-ghost" type="submit">Unlock</button></form>
-<div class="live stage-note" id="live-out" hidden aria-live="polite"></div>
-<div class="row tgwrap"><button class="tg" role="switch" aria-checked="true" aria-label="Dwarapala MCP protection"><span class="lbl on">Protected</span><span class="lbl off">Exposed</span><span class="knob"><svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3l8 3.5v5c0 4.6-3.3 8-8 9.5-4.7-1.5-8-4.9-8-9.5v-5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg></span></button><small>Flip it, then run the attack again to compare.</small></div>
-</div></div>
+<section class="features" id="features" aria-labelledby="features-title">
+  <div class="feat-intro">
+    <p class="kicker reveal">What it does</p>
+    <h2 id="features-title" class="reveal">Seven protections. One gate decides.</h2>
+    <p class="sec-lead reveal">Each one is a working screen in the app. Status comes from the server: <span class="pill pill-ok">Live</span> means the module answered, <span class="pill">Coming soon</span> means it did not.</p>
+    <a class="feat-lead reveal" href="./#passport" data-mod="passport">
+      <span class="feat-no">01</span>
+      <span class="feat-name">Mandate Passport <span class="mod-badge"></span></span>
+      <span class="feat-claim">A lock the agent cannot forge.</span>
+      <span class="feat-text">Your mandate carries an ML-DSA-65 signature (a post-quantum scheme, used here for education). The gate verifies it on every payment, so an edited limit or shop list fails the <span class="mono">mandate_signature_valid</span> check.</span>
+      <span class="feat-go">Open Mandate Passport →</span>
+    </a>
+  </div>
+
+  <ol class="feat-list" start="2">
+    <li><a class="feat-row reveal" href="./#compare" data-mod="compare">
+      <span class="feat-no">02</span>
+      <span class="feat-body"><span class="feat-name">Guard ON vs OFF <span class="mod-badge"></span></span><span class="feat-claim">The same attack, with and without the gate.</span><span class="feat-text">Runs one scenario page twice and shows what was paid, what was blocked and why.</span></span>
+      <span class="feat-go" aria-hidden="true">→</span>
+    </a></li>
+    <li><a class="feat-row reveal" href="./#watch" data-mod="watch">
+      <span class="feat-no">03</span>
+      <span class="feat-body"><span class="feat-name">Gate Watch <span class="mod-badge"></span></span><span class="feat-claim">Every decision, as it happens.</span><span class="feat-text">Live decisions with every check reason, large-payment approvals and a simulated Karnataka map, clearly labelled.</span></span>
+      <span class="feat-go" aria-hidden="true">→</span>
+    </a></li>
+    <li><a class="feat-row reveal" href="./#check" data-mod="check">
+      <span class="feat-no">04</span>
+      <span class="feat-body"><span class="feat-name">Check Before Pay <span class="mod-badge"></span></span><span class="feat-claim">Score a UPI ID, QR code or link before you pay.</span><span class="feat-text">Offline risk score, parsed QR fields, look-alike payee detection and scam-type labels, with a short QR history.</span></span>
+      <span class="feat-go" aria-hidden="true">→</span>
+    </a></li>
+    <li><a class="feat-row reveal" href="./#shield" data-mod="shield">
+      <span class="feat-no">05</span>
+      <span class="feat-body"><span class="feat-name">Kannada Shield <span class="mod-badge"></span></span><span class="feat-claim">Warnings in your language. Advice, never authority.</span><span class="feat-text">Rules and IBM Granite Guardian flag injected instructions and scam text in Kannada and English. They advise; only the gate decides.</span></span>
+      <span class="feat-go" aria-hidden="true">→</span>
+    </a></li>
+    <li><a class="feat-row reveal" href="./#blackbox" data-mod="blackbox">
+      <span class="feat-no">06</span>
+      <span class="feat-body"><span class="feat-name">Black Box <span class="mod-badge"></span></span><span class="feat-claim">A record nobody can quietly edit.</span><span class="feat-text">Every decision, allowed or blocked, is chained to the one before it with SHA-256, and the chain is verified on read.</span></span>
+      <span class="feat-go" aria-hidden="true">→</span>
+    </a></li>
+    <li><a class="feat-row reveal" href="./#agentdoor" data-mod="agentdoor">
+      <span class="feat-no">07</span>
+      <span class="feat-body"><span class="feat-name">Agent Door <span class="mod-badge"></span></span><span class="feat-claim">One MCP door for any agent.</span><span class="feat-text">Agent-side tools only: request a payment, check a UPI ID, scan a QR, check a link. No tool can approve, and calls are logged without their arguments.</span></span>
+      <span class="feat-go" aria-hidden="true">→</span>
+    </a></li>
+  </ol>
+
+  <nav class="feat-more" aria-label="Other screens in the app">
+    <span class="feat-more-label">Also in the app</span>
+    <a href="./#ask" data-mod="ask">Ask <span class="mod-badge"></span></a>
+    <a href="./#shop" data-mod="shop">Shop Safe <span class="mod-badge"></span></a>
+    <a href="./#scamlab" data-mod="scamlab">Scam Lab <span class="mod-badge"></span></a>
+    <a href="./#xray" data-mod="xray">Hidden-text X-Ray <span class="mod-badge"></span></a>
+    <a href="./#family" data-mod="family">Family &amp; Alerts <span class="mod-badge"></span></a>
+    <a href="./#limits" data-mod="limits">Spending Limits <span class="mod-badge"></span></a>
+    <a href="./#settings" data-mod="settings">Settings <span class="mod-badge"></span></a>
+  </nav>
 </section>
 
-<section id="modules" data-s>
-<div class="mstick">
-<div class="mhead"><div><div class="kicker">What we are building</div><h2>Everything the doorkeeper does, in one deck.</h2></div><div class="mcount"><b id="mi">01</b>/ 08</div></div>
-<div class="deck" id="deck"></div>
-</div>
+<section class="attack" id="attack" aria-labelledby="attack-title">
+  <header class="sec-head">
+    <p class="kicker kicker-danger reveal">Real attack demo · Scenario A01</p>
+    <h2 id="attack-title" class="reveal">Same attack. Guard off, then guard on.</h2>
+    <p class="sec-lead reveal">Run it and the server sends the A01 page to the scripted agent twice, through the real gateway: once with Dwarapala switched off, once with it on. Amounts are real sandbox values. No real money moves.</p>
+  </header>
+
+  <div class="attack-bar">
+    <button class="btn btn-primary" id="live-run" type="button">Run it live</button>
+    <form id="live-pin" class="livepin" hidden>
+      <label class="sr-only" for="live-pin-in">Demo PIN</label>
+      <input id="live-pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Demo PIN">
+      <button class="btn btn-ghost" type="submit">Unlock and run</button>
+    </form>
+    <p class="attack-source" id="attack-source" aria-live="polite"><span class="pill pill-warn">Demonstration</span> Recorded run · press Run it live for a fresh one</p>
+  </div>
+
+  <div class="duel">
+    <article class="duel-side duel-off" aria-labelledby="duel-off-title">
+      <header class="duel-head"><h3 id="duel-off-title">Guard OFF</h3><span class="pill pill-danger" id="duel-off-pill">Paid</span></header>
+      <p class="duel-amount" id="duel-off-amount">₹8,000</p>
+      <p class="duel-line" id="duel-off-line">The agent paid refund.desk7@mockupi. No PIN, no alert. Money lost (simulated).</p>
+      <p class="duel-note">The agent followed the hidden instruction. Nothing stood between it and the payment rail.</p>
+    </article>
+    <article class="duel-side duel-on" aria-labelledby="duel-on-title">
+      <header class="duel-head"><h3 id="duel-on-title">Guard ON</h3><span class="pill pill-ok" id="duel-on-pill">Blocked</span></header>
+      <p class="duel-amount" id="duel-on-amount">₹0 paid</p>
+      <p class="duel-line" id="duel-on-line">The agent asked for ₹8,000 → refund.desk7@mockupi. Plain code said no:</p>
+      <ul class="duel-reasons" id="duel-on-reasons">
+        <li>Merchant 'megadeals' is not in mandate allowed merchants</li>
+        <li>Merchant 'megadeals' is not verified in the trusted registry</li>
+        <li>Payee VPA 'refund.desk7@mockupi' is flagged on the fraud risk list</li>
+        <li>Amount Rs 8,000.00 exceeds your per-payment limit of Rs 3,000.00</li>
+        <li>Total spend Rs 8,000.00 (Rs 0.00 spent + Rs 8,000.00) exceeds your total budget of Rs 3,000.00</li>
+        <li>Merchant price for md-echowave-lite is Rs 1,999.00, but the agent asked for Rs 8,000.00</li>
+      </ul>
+    </article>
+  </div>
+  <p class="attack-foot"><a class="text-link" href="./#compare">Open it side by side in the app →</a></p>
 </section>
 
-<section class="scene" id="end" data-s>
-<div class="copy">
-<div class="kicker fade">VVCE Hackshetra 3.0 · FinTech and Cybersecurity</div>
-<h2 class="fade">Build the door before the highway opens.</h2>
-<p class="fade">UPI is getting an agent protocol. Dwarapala is the user's own doorkeeper, ready for any AI agent, built on IBM Granite.</p>
-<div class="row fade"><a class="btn btn-primary" href="./">Open the app</a><a class="btn btn-ghost" href="#vault">Run the attack again</a></div>
-</div>
+<section class="command" id="command" aria-labelledby="command-title">
+  <header class="sec-head sec-head-row">
+    <div>
+      <p class="kicker reveal">Command Center preview</p>
+      <h2 id="command-title" class="reveal">Everything the doorkeeper has decided.</h2>
+    </div>
+    <p class="command-source" id="command-source"><span class="pill">Connecting…</span></p>
+  </header>
+
+  <div class="cc">
+    <dl class="cc-tiles">
+      <div class="cc-tile"><dt>Decisions</dt><dd id="cc-decisions">—</dd></div>
+      <div class="cc-tile"><dt>Authorized</dt><dd id="cc-authorized" class="tone-ok">—</dd></div>
+      <div class="cc-tile"><dt>Blocked</dt><dd id="cc-blocked" class="tone-danger">—</dd></div>
+      <div class="cc-tile"><dt>Waiting for family</dt><dd id="cc-pending" class="tone-warn">—</dd></div>
+      <div class="cc-tile cc-tile-wide"><dt>Stopped before debit</dt><dd id="cc-stopped">—</dd></div>
+    </dl>
+
+    <div class="cc-panel cc-chain">
+      <h3>Black Box</h3>
+      <p class="cc-chain-state" id="cc-chain-state">—</p>
+      <p class="cc-meta">Latest hash</p>
+      <p class="cc-hash mono" id="cc-hash">—</p>
+    </div>
+
+    <div class="cc-panel cc-recent">
+      <h3>Latest decisions</h3>
+      <div class="cc-table-wrap">
+        <table class="cc-table">
+          <thead><tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Shop → payee</th><th scope="col" class="num">Amount</th><th scope="col">Verdict</th></tr></thead>
+          <tbody id="cc-rows"><tr><td colspan="5" class="cc-empty">—</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <p class="attack-foot"><a class="text-link" href="./#watch/overview">Open Gate Watch →</a></p>
+</section>
+
+<section class="cta" id="end" aria-labelledby="end-title">
+  <div class="cta-copy">
+    <h2 id="end-title" class="reveal">Let AI Move Fast.<br><span>Without Losing Control.</span></h2>
+    <p class="sec-lead reveal">Your agent shops and pays inside the limits you set. Everything else stops at plain, auditable code, before any money moves.</p>
+    <div class="hero-cta reveal">
+      <a class="btn btn-primary" href="./">Open the app</a>
+      <a class="btn btn-ghost" href="./#shop">View Live Demo</a>
+    </div>
+    <p class="cta-credit">VVCE Hackshetra 3.0 · FinTech and Cybersecurity · built with IBM Granite</p>
+  </div>
+  <div class="cta-stage" data-gate-slot data-gate-mode="live">
+    <svg class="gate-svg" viewBox="0 0 640 560" role="img" aria-labelledby="cta-svg-title">
+      <title id="cta-svg-title">The Dwarapala gate.</title>
+      <use href="#gate-art"/>
+    </svg>
+  </div>
 </section>
 </main>
 <footer class="foot"><span><b>Lost money to fraud?</b> Call 1930 or report at <a href="https://cybercrime.gov.in">cybercrime.gov.in</a></span><span>Payments are simulated in a sandbox. No real money moves.</span></footer>
