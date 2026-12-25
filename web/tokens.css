@@ -25,6 +25,12 @@
   --bg-0: #04070f;           /* page edge, near-black */
   --bg-1: #070d1a;           /* page */
   --bg-2: #0b1324;           /* page top glow end */
+  /* the one page background, shared by the landing page and the app (.ds-page-bg) */
+  --page-bg-color: var(--bg-1);
+  --page-bg-image:
+    radial-gradient(1200px 700px at 78% 8%, rgb(var(--accent-rgb) / 0.10), transparent 60%),
+    radial-gradient(900px 600px at 6% 100%, rgb(var(--accent-rgb) / 0.04), transparent 60%),
+    linear-gradient(180deg, var(--bg-2) 0%, var(--bg-1) 60vh, var(--bg-0) 100%);
 
   /* --- solid surfaces (dense data, tables, logs) --- */
   --surface-solid: #0e1729;  /* panels */
@@ -137,6 +143,11 @@
 }
 
 /* --- shared primitives --- */
+/* Page background: identical on the landing page (landing.css reads the same tokens) and the app */
+.ds-page-bg {
+  background-color: var(--page-bg-color);
+  background-image: var(--page-bg-image);
+}
 .ds-glass {
   background: var(--surface-glass);
   -webkit-backdrop-filter: var(--blur-md);
