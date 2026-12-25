@@ -6,11 +6,9 @@
 html { scroll-behavior: smooth; scroll-padding-top: 76px; background: var(--bg-1); }
 body {
   margin: 0; color: var(--text); font: 400 16px/var(--lh-body) var(--font-ui); -webkit-font-smoothing: antialiased; overflow-x: clip;
-  background-color: var(--bg-1);
-  background-image:
-    radial-gradient(1200px 700px at 78% 8%, rgb(var(--accent-rgb) / 0.10), transparent 60%),
-    radial-gradient(900px 600px at 6% 100%, rgb(var(--accent-rgb) / 0.04), transparent 60%),
-    linear-gradient(180deg, var(--bg-2) 0%, var(--bg-1) 60vh, var(--bg-0) 100%);
+  /* shared page background (tokens.css, same as the app's .ds-page-bg) */
+  background-color: var(--page-bg-color);
+  background-image: var(--page-bg-image);
 }
 a { color: inherit; }
 h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }

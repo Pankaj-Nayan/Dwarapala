@@ -1682,7 +1682,11 @@
   }
 
   function syncAskLabels() {
-    document.getElementById("ask-heading").textContent = labelText("Ask", "ಕೇಳಿ");
+    document.getElementById("ask-heading").textContent = labelText(
+      "What should your agent buy?",
+      "ನಿಮ್ಮ ಏಜೆಂಟ್ ಏನು ಖರೀದಿಸಬೇಕು?"
+    );
+    document.getElementById("ask-chips-label").textContent = labelText("Try an example", "ಒಂದು ಉದಾಹರಣೆ ಪ್ರಯತ್ನಿಸಿ");
     renderDraftCard();
     renderLockedCard();
     renderMandateBanners();
@@ -3382,6 +3386,101 @@
     });
   }
 
+  // ---------- Editorial headings: an eyebrow label and one emphasised word ----------
+  // The decorator only re-splits a heading's own textContent into text nodes and one
+  // <em> (never innerHTML), and keeps textContent identical, so it is idempotent.
+  var KN_SCRIPT = /[\u0C80-\u0CFF]/;
+  var edQueued = false;
+
+  function emphasiseHeading(h) {
+    var text = h.textContent || "";
+    if (!text.trim() || h.getAttribute("data-ed") === text) {
+      return;
+    }
+    var cut = text.indexOf(" · ");
+    var main = cut >= 0 ? text.slice(0, cut) : text;
+    var rest = cut >= 0 ? text.slice(cut + 1) : "";
+    var m = main.match(/^([\s\S]*?)([^\s?!.,:]+)([?!.,:]*\s*)$/);
+    clearNode(h);
+    if (m) {
+      if (m[1]) {
+        h.appendChild(document.createTextNode(m[1]));
+      }
+      h.appendChild(el("em", KN_SCRIPT.test(m[2]) ? "ed-em ed-em-kn" : "ed-em", m[2]));
+      if (m[3]) {
+        h.appendChild(document.createTextNode(m[3]));
+      }
+    } else {
+      h.appendChild(document.createTextNode(main));
+    }
+    if (rest) {
+      h.appendChild(document.createTextNode(" "));
+      h.appendChild(el("span", "ed-kn", rest.replace(/^\s+/, "")));
+    }
+    h.setAttribute("data-ed", h.textContent);
+  }
+
+  function moduleEyebrow(modId) {
+    var n = 0;
+    var found = null;
+    NAV_GROUPS.forEach(function (g) {
+      g.ids.forEach(function (id) {
+        n += 1;
+        if (id === modId) {
+          found = (n < 10 ? "0" : "") + n + " — " + labelText(g.en, g.kn);
+        }
+      });
+    });
+    return found;
+  }
+
+  function decorateHeadings() {
+    edQueued = false;
+    document.querySelectorAll(".main-content > .screen > .section-head").forEach(function (head) {
+      var h = head.querySelector("h2");
+      if (!h) {
+        return;
+      }
+      emphasiseHeading(h);
+      var screen = head.parentNode;
+      var modId = screen.id === "screen-dynamic" ? state.activeScreen : screen.id.replace(/^screen-/, "");
+      var enEyebrow = h.getAttribute("data-eyebrow-en");
+      var text = enEyebrow ? labelText(enEyebrow, h.getAttribute("data-eyebrow-kn") || enEyebrow) : moduleEyebrow(modId);
+      var eb = h.previousElementSibling;
+      if (!text) {
+        return;
+      }
+      if (!eb || !eb.classList.contains("ed-eyebrow")) {
+        eb = el("p", "ed-eyebrow");
+        eb.setAttribute("aria-hidden", "true");
+        h.parentNode.insertBefore(eb, h);
+      }
+      if (eb.textContent !== text) {
+        eb.textContent = text;
+      }
+    });
+    document.querySelectorAll(".main-content .ref-title").forEach(emphasiseHeading);
+  }
+
+  function queueDecorate() {
+    if (!edQueued) {
+      edQueued = true;
+      window.requestAnimationFrame(decorateHeadings);
+    }
+  }
+
+  function setupEditorialHeadings() {
+    var main = document.querySelector(".main-content");
+    if (main && window.MutationObserver) {
+      new MutationObserver(queueDecorate).observe(main, { childList: true, subtree: true, characterData: true });
+    }
+    queueDecorate();
+    var pinTitle = document.getElementById("pin-title");
+    if (pinTitle) {
+      emphasiseHeading(pinTitle);
+    }
+  }
+
   function switchScreen(name, skipHash) {
     var parts = String(name || "").split("/");
     var target = parts[0] === "feed" ? "watch" : parts[0];
@@ -3419,6 +3518,7 @@
     }
 
     syncSideNavActive(target);
+    queueDecorate();
 
     if (target === "shop") {
       renderMandateBanners();
@@ -3436,8 +3536,10 @@
 
   async function init() {
     setupSideNav();
+    setupEditorialHeadings();
     var langBtns = document.querySelectorAll("#lang-picker .lang-btn");
     function syncLangButtons() {
+      document.body.setAttribute("data-lang", state.lang);
       langBtns.forEach(function (btn) {
         btn.classList.toggle("active", btn.getAttribute("data-lang") === state.lang);
       });
@@ -3452,6 +3554,7 @@
         syncLangButtons();
         syncAskLabels();
         renderSideNav();
+        queueDecorate();
         if (state.lastShopResult) {
           renderResultCard(document.getElementById("shop-result"), state.lastShopResult);
         }

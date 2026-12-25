@@ -314,3 +314,10 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 
 ## Docs: Black Box persistence (branch `cc/docs-ad15-blackbox`, 2026-12-25)
 - AD-15 said the Black Box stays in memory, and SECURITY_DESIGN said the audit chain resets on restart. Both predate the final audit (2026-12-15), which made it durable (`gateway_audit` table in the admin SQLite file, replayed at startup). Corrected both; README already described it correctly. Docs only.
+
+## App editorial restyle (branch `ui/app-editorial`, 2026-12-26)
+- Reference studied in headless Edge for style only (serif display with one italic accent word, small tracked eyebrows, wide sections, hairline rows, "→" text links, quiet hover). No code, text, images or logos taken.
+- Shared background: the landing page background now lives in `tokens.css` (`--page-bg-color`, `--page-bg-image`, `.ds-page-bg`); the landing page reads the tokens and the app's `<body>` uses the class. Landing before/after: 0 differing pixels at 1440 and 390px (top and full page).
+- `web/editorial.css` (app only): eyebrow + serif heading with an emphasised word on every module; lighter typographic sidebar; open sections with hairlines; KPI figures in serif between hairline columns; list rows with thin dividers; outlined primary action and arrow text links for the rest; underlined tabs and segmented pickers; single-rule inputs; Ask with a large question, example prompts as a two-column list and a large minimal input; PIN modal, drawers, "why blocked" panel and map panels restyled.
+- `app.js`: heading decorator (textContent only), `body[data-lang]` for Kannada-safe label spacing, Ask heading and "Try an example" label in EN / ಕನ್ನಡ / Both. Vendored IBM Plex Serif 500 italic (OFL).
+- QA: pytest green; 26 routes x 1440 / 390px in mock mode with 0 console errors and 0 horizontal overflow; axe color-contrast 0 violations on all routes; live server smoke (Ask, blocked Shop run with "why blocked", Watch, map, Black Box, Family, Status) with 0 errors. No API, contract or backend change. AD-28.

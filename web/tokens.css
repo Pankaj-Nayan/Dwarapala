@@ -12,6 +12,7 @@
 @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Sans"; font-weight: 700 900; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Serif"; font-weight: 400 500; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-serif-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Serif"; font-weight: 400 600; font-style: italic; font-display: swap; src: url("vendor/fonts/ibm-plex-serif-latin-500-italic.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Serif"; font-weight: 600 900; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-serif-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-weight: 500 900; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
@@ -25,6 +26,12 @@
   --bg-0: #04070f;           /* page edge, near-black */
   --bg-1: #070d1a;           /* page */
   --bg-2: #0b1324;           /* page top glow end */
+  /* the one page background, shared by the landing page and the app (.ds-page-bg) */
+  --page-bg-color: var(--bg-1);
+  --page-bg-image:
+    radial-gradient(1200px 700px at 78% 8%, rgb(var(--accent-rgb) / 0.10), transparent 60%),
+    radial-gradient(900px 600px at 6% 100%, rgb(var(--accent-rgb) / 0.04), transparent 60%),
+    linear-gradient(180deg, var(--bg-2) 0%, var(--bg-1) 60vh, var(--bg-0) 100%);
 
   /* --- solid surfaces (dense data, tables, logs) --- */
   --surface-solid: #0e1729;  /* panels */
@@ -137,6 +144,11 @@
 }
 
 /* --- shared primitives --- */
+/* Page background: identical on the landing page (landing.css reads the same tokens) and the app */
+.ds-page-bg {
+  background-color: var(--page-bg-color);
+  background-image: var(--page-bg-image);
+}
 .ds-glass {
   background: var(--surface-glass);
   -webkit-backdrop-filter: var(--blur-md);
