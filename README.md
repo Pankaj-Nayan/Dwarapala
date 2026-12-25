@@ -138,10 +138,12 @@ The factory command also works from the repository root. On another port, set `G
 There is no separate frontend build or server. The backend serves the web app as static files:
 
 - `http://127.0.0.1:8001/` redirects to the landing page, `/app/landing.html`.
-- `http://127.0.0.1:8001/app/` is the phone web app. Enter the demo PIN when asked.
+- `http://127.0.0.1:8001/app/` is the phone web app. Every screen can be browsed without the PIN; enter the demo PIN when an action asks for it (runs, resets).
 - `http://127.0.0.1:8001/app/?mock=1` previews every module with built-in sample data and no backend calls.
 
-The source is plain HTML, CSS and JavaScript in `web/`, with no npm step. Fonts and Leaflet are vendored in `web/vendor/`. The only external script is Razorpay `checkout.js`, loaded when a Test Mode checkout opens.
+The landing page tells the story in sections: the problem, the solution, how a request passes the 13 checks, the features, a live guard OFF vs ON run on the real gateway (demo PIN; a recorded run labelled *Demonstration* until then) and a Command Center preview from `/demo/overview` and `/demo/feed`. The 3D gate falls back to a static SVG without WebGL or with reduced motion.
+
+The source is plain HTML, CSS and JavaScript in `web/`, with no npm step. Fonts and Leaflet are vendored in `web/vendor/`, three.js r128 (landing gate, loaded lazily) in `web/landing/vendor/`. The server gzips `/app` files. The only external script is Razorpay `checkout.js`, loaded when a Test Mode checkout opens.
 
 ### Razorpay Test Mode and family approval
 

@@ -30,6 +30,7 @@ EXPECTED_TOOLS = {
     "check_link",
     "check_phone",
     "get_mandate_summary",
+    "payment_status",  # read-only: outcome of a request by ID (Razorpay Test Mode execution states)
 }
 FORBIDDEN_WORDS = ("create", "approve", "revoke", "token", "secret")
 
