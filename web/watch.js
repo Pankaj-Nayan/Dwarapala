@@ -84,9 +84,7 @@
         });
       }
       tile.appendChild(ctx.el("span", "kpi-label", it.label));
-      var valueText = String(it.value);
-      // long values (lakh-sized amounts) scale to the tile instead of wrapping
-      tile.appendChild(ctx.el("span", valueText.length > 9 ? "kpi-value kpi-value-long" : "kpi-value", valueText));
+      tile.appendChild(ctx.el("span", "kpi-value", String(it.value)));
       if (it.sub) {
         tile.appendChild(ctx.el("span", "kpi-sub", it.sub));
       }
@@ -218,9 +216,9 @@
     }
     d.appendChild(top);
     if (e.failed && e.failed.length) {
-      d.appendChild(ctx.el("span", "cell-reason", ctx.keepMoney(e.failed.map(function (f) {
+      d.appendChild(ctx.el("span", "cell-reason", e.failed.map(function (f) {
         return f.reason || f.check;
-      }).join("; "))));
+      }).join("; ")));
     }
     return d;
   }
@@ -705,22 +703,7 @@
       maxZoom: 19
     }
   };
-  // Marker colours come from the design tokens (web/tokens.css); the literals are fallbacks.
-  function cssVar(name, fallback) {
-    try {
-      var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      return v || fallback;
-    } catch (_e) {
-      return fallback;
-    }
-  }
-  var TONE_COLOR = {
-    danger: cssVar("--danger", "#f25f5c"),
-    ok: cssVar("--success", "#10b981"),
-    warn: cssVar("--warning", "#f59e0b"),
-    muted: cssVar("--text-faint", "#8597b5")
-  };
-  var SELECTED_STROKE = cssVar("--accent-strong", "#8be9f7");
+  var TONE_COLOR = { danger: "#e5482e", ok: "#38b26c", warn: "#f59e0b", muted: "#8a7f6a" };
 
   // Simplified Karnataka outline (lon, lat) for the offline map. Not an exact border.
   var OUTLINE = [
@@ -909,7 +892,7 @@
         var color = TONE_COLOR[p.tone] || TONE_COLOR.muted;
         var c = svgEl("circle", {
           cx: xy[0], cy: xy[1], r: p.radius * 1.1,
-          fill: color, "fill-opacity": 0.6, stroke: api.selected === p.id ? SELECTED_STROKE : color,
+          fill: color, "fill-opacity": 0.6, stroke: api.selected === p.id ? "#ffe7a8" : color,
           "stroke-width": api.selected === p.id ? 4 : 1.5, class: "svg-marker", tabindex: 0
         });
         var t = svgEl("title", {});

@@ -26,7 +26,7 @@
 
   // Admin audit for one section (read with the demo PIN).
   async function renderAuditList(ctx, host, target, title) {
-    var box = ctx.el("div", "split-box doc-panel");
+    var box = ctx.el("div", "split-box");
     box.appendChild(ctx.el("h3", "", title || ctx.labelText("Admin audit", "ಅಡ್ಮಿನ್ ಆಡಿಟ್")));
     host.appendChild(box);
     try {
@@ -93,7 +93,7 @@
   // ---------- Settings → Admin ----------
 
   function renderAdmin(panel, ctx) {
-    var box = ctx.el("div", "control-panel form-panel");
+    var box = ctx.el("div", "control-panel");
     panel.appendChild(box);
     box.appendChild(ctx.el("h3", "", ctx.labelText("Admin mode", "ಅಡ್ಮಿನ್ ಮೋಡ್")));
     box.appendChild(
