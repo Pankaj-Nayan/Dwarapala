@@ -181,6 +181,6 @@ Rules for code in `gateway/`:
 - **Educational post-quantum library.** `dilithium-py` is pure Python, not constant-time and not audited. The signing key lives in process memory and is regenerated on restart. Production: liboqs / an HSM, with the key outside the gateway host.
 - **Guardian is English-trained.** Kannada is translated by Granite 4.2 first, so detection depends on translation quality (live test: the translation of the Kannada attack was imperfect, but it was still flagged). The Shield is advisory and never decides.
 - **Sample threat data.** Flagged UPI IDs and scam phone numbers are demo samples, not a live fraud feed.
-- **In-memory state.** Mandates, spend, rate counters and the audit chain reset on restart. The audit chain can be rebuilt by a host-level attacker unless its latest hash is anchored externally.
+- **In-memory state.** Mandates, spend and rate counters reset on restart. The audit chain does not: it is stored in the local SQLite file (`DWARAPALA_DATA_DIR`, table `gateway_audit`) and replayed at startup. A host-level attacker who can write that file could rebuild the whole chain consistently unless its latest hash is anchored externally.
 - **Demo PIN** protects the demo console only; it is not user authentication.
 - **MCP endpoint** accepts localhost Host headers only, by design, so it is not reachable through the phone tunnel.

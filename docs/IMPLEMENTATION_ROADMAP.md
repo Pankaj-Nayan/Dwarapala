@@ -311,3 +311,6 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - Fixes: `scripts/mcp_smoke.py` expected tool list now includes the read-only `payment_status` tool (added with the Razorpay execution states); `docs/DEMO_SCRIPT.md` step 1 describes the new Live attack section; README Frontend describes the landing story, PIN-free browsing, vendored three.js and gzip; Settings → About shows v1.3.
 - QA: pytest all green, also with `RUN_OLLAMA_TESTS=1`; all 13 headphone scenarios match `scenario.json` on the live gateway (2 AUTHORIZED, 11 BLOCKED with the expected failed checks); MCP smoke PASS (A01 BLOCKED, clean AUTHORIZED, 7 agent-side tools); route matrix live, mock, reduced motion, no WebGL and extra viewports with 0 errors and 0 overflow; functional smoke 13/13; accessibility audit clean.
 - Not run: `pip-audit` (not installed; would query an external vulnerability database). No dependency was added in this release.
+
+## Docs: Black Box persistence (branch `cc/docs-ad15-blackbox`, 2026-12-25)
+- AD-15 said the Black Box stays in memory, and SECURITY_DESIGN said the audit chain resets on restart. Both predate the final audit (2026-12-15), which made it durable (`gateway_audit` table in the admin SQLite file, replayed at startup). Corrected both; README already described it correctly. Docs only.
