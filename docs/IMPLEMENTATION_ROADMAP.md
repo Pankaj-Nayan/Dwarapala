@@ -256,3 +256,13 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - Three glass panels show the latest Black Box decisions (`/demo/feed`, `textContent` only); without data they show A01, the clean SoundZone order and A03, labelled "Demonstration". The check count reads the newest decision's own check list (`/demo/feed/{index}`), falling back to 13. The live A01 run asks for the PIN before sending a request.
 - Sections below the hero keep their content in the new styling (`#money` renamed `#problem`, the vault no longer a 280vh sticky scene); stages 3–4 rebuild them. Module deck visuals are labelled "Illustration".
 - QA: pytest green (exit 0); `node --check` on all 15 JS files; headless Edge (hardware WebGL, ANGLE D3D11) on the live server: the gate renders as `webgl` at 1440/768/390/360 px with rAF at 144 fps, `static` with reduced motion and with WebGL disabled; 26 app routes + PIN modal + landing × 4 viewports × 4 modes (live, `?mock=1`, reduced motion, no WebGL) = 448 page states, 0 console errors, 0 page errors, 0 horizontal overflow. Live A01 from the landing vault: guard OFF paid ₹8,000 to refund.desk7@mockupi, guard ON BLOCKED with the failed checks listed. No backend: hero shows the "Demonstration" panels and "Black Box offline".
+
+## UI redesign, stage 3: scroll story (branch `ui/stage-3-scroll-story`, 2026-12-25)
+
+- AD-23: three sections replace "Money moves…", "The new scam" and "Simple rules, carved in code" on the landing page.
+  - **The problem:** A01 told in four steps beside a sticky frame: your request, the listing a person sees, the hidden instruction the agent reads (quoted from the scenario page), and the ₹8,000 paid with the guard off.
+  - **The solution:** user intent → AI agent → MCP tool access → Dwarapala security gate → allow / block / step-up. The live check count (`#st-checks`) moved here.
+  - **How it works:** seven steps that follow the real flow in `gateway/api/routes.py`, beside a sticky gate and a status card listing the checks in gateway order. The card's A01 step marks the six failed checks.
+- `gate.js`: one scene, several slots (the hero and "How it works"). A story mode replays the step being read, the camera fits by height and width, and `bounds()` exposes the drawn gate's screen rectangle for QA. The SVG fallback is one `<symbol>` used by both slots.
+- Hero: from 1280 px the gate and the decision panels have their own columns; below that they stack. Measured overlap between the panels and the gate is 0 at 1440, 1366, 1280, 1100, 768, 390 and 360 px, with WebGL, with reduced motion and without WebGL.
+- Phones: the A01 frame and the "How it works" card stick under the nav while the steps scroll.
