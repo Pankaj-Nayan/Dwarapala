@@ -3335,7 +3335,7 @@
 
     var about = el("div", "split-box");
     about.appendChild(el("h3", "", "About Dwarapala"));
-    about.appendChild(el("p", "muted", "Dwarapala AI Payment Security Gateway · v1.1"));
+    about.appendChild(el("p", "muted", "Dwarapala AI Payment Security Gateway · v1.3"));
     about.appendChild(
       el(
         "p",
