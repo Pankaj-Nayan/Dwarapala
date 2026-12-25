@@ -289,3 +289,18 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - PIN modal: lock icon, a real label, Not now / Unlock demo, a line saying every screen can be browsed without the PIN; Escape and backdrop click close it and focus returns to the opener. Gated requests still stop until a PIN is set.
 - Ask: text, mic (with an icon) and Send in one input group with a focus ring; quieter voice hint row; pill chips.
 - No API, contract or backend change. AD-25.
+
+## UI redesign, stage 5b: the other ten modules (branch `ui/stage-5b-modules`, 2026-12-25)
+- Black Box, Guard ON vs OFF, Check Before Pay, Hidden-text X-Ray, Family & Alerts, Spending Limits, Agent Door, Mandate Passport, Kannada Shield and Settings, plus the admin sub-tabs.
+- Form panels capped at 760px with a left-aligned primary button (full width on phones); document panels at 960px; results keep the full column.
+- Visible labels on the Compare and X-Ray selects; agent names match Scam Lab (values sent to `/demo/run` unchanged).
+- Family: status rows with Connected / Not configured pills; test buttons are real buttons. Settings buttons likewise.
+- Check Before Pay: the four input types share one row. Black Box: protection headline and category tiles; UI font for hash labels.
+- No API, contract or backend change. AD-26.
+
+## UI redesign, stage 6: responsive, performance and accessibility pass, final QA (branch `ui/stage-6-polish-qa`, 2026-12-25)
+- Performance: `/app` static files gzipped (about 75% smaller JS/CSS); three.js stays lazy and is never fetched without WebGL or with reduced motion; app CLS 0.10 to 0 by painting the sidebar layout before JS.
+- Accessibility: audit of the landing page and all 26 app routes at 1440 and 390px (accessible names, alt text, text contrast against computed backgrounds, headings, landmarks, focus visibility, target size). Fixed: two unnamed inputs, focus ring on inputs, selects and clickable rows, 24px "see all" links. Text contrast: 0 failures below WCAG AA.
+- Responsive: route matrix at 1920, 1440, 1280, 1024, 768, 390, 360 and 844x390 landscape; 0 overflow.
+- Functional smoke on the live server: wrong and right PIN, Ask to locked mandate, clean Shop run AUTHORIZED, EN / ಕನ್ನಡ / Both, Leaflet map and offline fallback, Family status, mock mode.
+- AD-27.
