@@ -2231,3 +2231,72 @@ h3, h4, .ref-panel-head h4, .why-title { font-family: var(--font-ui); font-weigh
   .listing-table .listing-card { grid-template-columns: minmax(0, 1fr) auto; }
   .cell-amount { min-width: 0; }
 }
+
+/* =====================================================================
+   UI redesign stage 5a: shell, page header, scoreboard, tables, PIN, Ask
+   ===================================================================== */
+/* one content width for every module (was 920px, with only Watch / Scam Lab / Check widened) */
+.app-shell { max-width: 1280px; }
+/* Ask is a conversation: keep its reading column, aligned with the page title */
+#screen-ask > * { max-width: 880px; }
+
+/* page header: the carved divider wraps under the title instead of shoving side items to the middle */
+.section-head.row-between { flex-wrap: wrap; align-items: flex-end; }
+.section-head.row-between::after { order: 3; flex: 0 0 100%; max-width: none; background-size: 280px 14px; }
+.section-head.row-between > :not(div) { margin-bottom: 4px; }
+
+/* demo scoreboard: labelled figures instead of a centred sentence */
+.scoreboard-strip {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; padding: 9px 14px; text-align: left;
+  background: var(--surface-sunken); border: 1px solid var(--border-hairline); border-radius: var(--radius-md); box-shadow: none;
+  font-size: 13px; font-weight: 400; color: var(--text-muted);
+}
+.sb-title { font: 500 11px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.sb-item b { margin-right: 2px; font: 600 15px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-strong); }
+.sb-item.sb-ok b { color: var(--success-text); }
+.sb-item.sb-bad b { color: var(--danger-text); }
+@media (max-width: 600px) { .sb-title { flex-basis: 100%; } .scoreboard-strip { gap: 2px 16px; } }
+
+/* tables: solid, sticky header, scroll inside the panel instead of clipping */
+@media (min-width: 700px) {
+  .ref-table-wrap { max-height: min(72vh, 760px); overflow: auto; }
+  .ref-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); }
+}
+/* the verdict pill carries the colour; reasons are readable body text */
+.cell-reason, .ref-table .cell-reason { color: var(--text-muted); }
+
+/* Ask: one input group (text, mic, send) */
+.chat-input-row {
+  display: flex; align-items: stretch; gap: 6px; padding: 6px; border-radius: var(--radius-lg);
+  background: var(--surface-solid); border: 1px solid var(--border-strong);
+}
+.chat-input-row:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.chat-input-row .text-input { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.chat-input-row .text-input:focus { outline: none; box-shadow: none; }
+.chat-input-row .mic-btn, .chat-input-row .send-btn { flex: none; min-height: 44px; border-radius: var(--radius-md); }
+.mic-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 14px; font-weight: 600; }
+.mic-btn::before {
+  content: ""; width: 16px; height: 16px; flex: none; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.mic-btn.listening { color: var(--danger-text); border-color: rgb(var(--danger-rgb) / 0.6); }
+.ask-voice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.ask-voice-row p { margin: 0; font-size: 13px; color: var(--text-faint); }
+.ask-voice-lang { width: auto; min-height: 40px; font-size: 13px; }
+.chip-row .chip-btn { border-radius: var(--radius-pill); font-weight: 500; }
+
+/* PIN modal: say what it is for, and let people browse without it */
+.pin-card { max-width: 400px; gap: 10px; }
+.pin-icon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgb(var(--accent-rgb) / 0.12); border: 1px solid rgb(var(--accent-rgb) / 0.35); color: var(--accent-strong); }
+.pin-icon svg { width: 20px; height: 20px; }
+.pin-card h2 { font-family: var(--font-ui); font-size: 20px; font-weight: 600; color: var(--text-strong); }
+.pin-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+.pin-actions button { min-height: 46px; }
+.pin-hint { margin: 2px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-faint); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (max-width: 479px) {
+  .chat-input-row { flex-wrap: wrap; }
+  .chat-input-row .text-input { flex-basis: 100%; min-height: 44px; }
+  .chat-input-row .send-btn { flex: 1 1 auto; }
+}

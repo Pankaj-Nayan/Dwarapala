@@ -367,10 +367,12 @@
 
   <!-- One-time PIN Modal -->
   <div id="pin-overlay" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pin-title">
-    <div class="modal-card">
-      <h2 id="pin-title">Enter Demo PIN</h2>
+    <div class="modal-card pin-card">
+      <span class="pin-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+      <h2 id="pin-title">Enter the demo PIN</h2>
       <p id="pin-message" class="muted">Enter the one-time demo PIN to authorize shopping runs.</p>
       <form id="pin-form" class="pin-form">
+        <label class="sr-only" for="pin-input">Demo PIN</label>
         <input
           id="pin-input"
           type="password"
@@ -380,8 +382,12 @@
           placeholder="Demo PIN"
           required
         />
-        <button type="submit" class="primary-btn">Unlock Demo</button>
+        <div class="pin-actions">
+          <button id="pin-cancel" type="button" class="secondary-btn">Not now</button>
+          <button type="submit" class="primary-btn">Unlock demo</button>
+        </div>
       </form>
+      <p class="pin-hint">You can browse every screen without it. The PIN unlocks actions that change the demo, such as runs and resets; whoever runs the server sets it.</p>
     </div>
   </div>
 

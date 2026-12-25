@@ -281,3 +281,11 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
   - **CTA:** "Let AI Move Fast. Without Losing Control.", reusing the shared gate scene.
 - Removed: the vault scene, the Protected/Exposed switch and the scroll-linked CSS 3D module deck (with its one static `innerHTML`). `landing.js` no longer writes any HTML.
 - UI_CONTRACT: documented `blocked_attack_amount_paise` in `GET /demo/scoreboard` (the server already returned it).
+
+## UI redesign, stage 5a: app shell, PIN, drawers, Ask, Shop, Scam Lab, Watch (branch `ui/stage-5a-app-shell`, 2026-12-25)
+- One 1280px content width for every module (Ask keeps an 880px reading column). Page headers wrap the carved divider under the title, so side items such as the Live pill sit at the right.
+- Demo scoreboard (Shop Safe, Gate Watch): three labelled figures from `/demo/scoreboard`, in English, Kannada or both, built with textContent.
+- Tables from 700px: scroll inside the panel with a sticky solid header. Verdict reasons in body text colour; the pill carries the verdict colour.
+- PIN modal: lock icon, a real label, Not now / Unlock demo, a line saying every screen can be browsed without the PIN; Escape and backdrop click close it and focus returns to the opener. Gated requests still stop until a PIN is set.
+- Ask: text, mic (with an icon) and Send in one input group with a focus ring; quieter voice hint row; pill chips.
+- No API, contract or backend change. AD-25.
