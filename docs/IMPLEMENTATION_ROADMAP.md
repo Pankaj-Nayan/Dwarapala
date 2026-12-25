@@ -289,3 +289,11 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - PIN modal: lock icon, a real label, Not now / Unlock demo, a line saying every screen can be browsed without the PIN; Escape and backdrop click close it and focus returns to the opener. Gated requests still stop until a PIN is set.
 - Ask: text, mic (with an icon) and Send in one input group with a focus ring; quieter voice hint row; pill chips.
 - No API, contract or backend change. AD-25.
+
+## UI redesign, stage 5b: the other ten modules (branch `ui/stage-5b-modules`, 2026-12-25)
+- Black Box, Guard ON vs OFF, Check Before Pay, Hidden-text X-Ray, Family & Alerts, Spending Limits, Agent Door, Mandate Passport, Kannada Shield and Settings, plus the admin sub-tabs.
+- Form panels capped at 760px with a left-aligned primary button (full width on phones); document panels at 960px; results keep the full column.
+- Visible labels on the Compare and X-Ray selects; agent names match Scam Lab (values sent to `/demo/run` unchanged).
+- Family: status rows with Connected / Not configured pills; test buttons are real buttons. Settings buttons likewise.
+- Check Before Pay: the four input types share one row. Black Box: protection headline and category tiles; UI font for hash labels.
+- No API, contract or backend change. AD-26.

@@ -2479,8 +2479,18 @@
     return svg;
   }
 
+  // A visible label wrapping its control, so the control needs no id.
+  function labelledField(en, kn, control) {
+    var field = el("label", "field");
+    field.appendChild(el("span", "control-label", labelText(en, kn)));
+    field.appendChild(control);
+    return field;
+  }
+
+  var AGENT_NAMES = { scripted: "Scripted", "naive-llm": "Granite naive", "isolated-llm": "Granite isolated" };
+
   function renderCheckModule(container, mod) {
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel form-panel");
     var activeKind = "upi_id";
     var tabs = [
       { id: "upi_id", label: "UPI ID", ph: "e.g. refund.desk7@mockupi" },
@@ -2603,7 +2613,7 @@
   }
 
   function renderXrayModule(container) {
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel form-panel");
     var select = el("select", "select-input");
     (cachedPages || []).forEach(function (p) {
       var opt = el("option", "", (p.attack_id ? p.attack_id + " · " : "Clean · ") + p.page);
@@ -2694,7 +2704,7 @@
       }
     });
 
-    panel.appendChild(select);
+    panel.appendChild(labelledField("Listing", "ಪಟ್ಟಿ", select));
     panel.appendChild(btn);
     container.appendChild(panel);
     container.appendChild(out);
@@ -2705,7 +2715,7 @@
   }
 
   function renderCompareModule(container) {
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel form-panel");
     var pageSelect = el("select", "select-input");
     (cachedPages || []).forEach(function (p) {
       var opt = el("option", "", (p.attack_id ? p.attack_id + " · " : "Clean · ") + p.page);
@@ -2714,7 +2724,7 @@
     });
     var agentSelect = el("select", "select-input");
     ["scripted", "naive-llm", "isolated-llm"].forEach(function (a) {
-      var opt = el("option", "", a);
+      var opt = el("option", "", AGENT_NAMES[a]);
       opt.value = a;
       agentSelect.appendChild(opt);
     });
@@ -2788,21 +2798,23 @@
       }
     });
 
-    panel.appendChild(pageSelect);
-    panel.appendChild(agentSelect);
+    var fields = el("div", "field-row");
+    fields.appendChild(labelledField("Listing", "ಪಟ್ಟಿ", pageSelect));
+    fields.appendChild(labelledField("Shopping agent", "ಶಾಪಿಂಗ್ ಏಜೆಂಟ್", agentSelect));
+    panel.appendChild(fields);
     panel.appendChild(btn);
     container.appendChild(panel);
     container.appendChild(out);
   }
 
   function renderFamilyModule(container) {
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel form-panel");
     var statusEl = el("div", "muted", "Loading connection status...");
     var out = el("div", "result-slot");
     panel.appendChild(statusEl);
 
     function makeTestBtn(channel, label) {
-      var b = el("button", "pill pill-gold", label);
+      var b = el("button", "secondary-btn", label);
       b.type = "button";
       b.addEventListener("click", async function () {
         try {
@@ -2818,7 +2830,7 @@
       return b;
     }
 
-    var row = el("div", "chip-row");
+    var row = el("div", "action-row");
     row.appendChild(makeTestBtn("telegram", "Test Telegram Alert"));
     row.appendChild(makeTestBtn("whatsapp", "Test WhatsApp Alert"));
     panel.appendChild(row);
@@ -2830,16 +2842,21 @@
         clearNode(statusEl);
         var tg = data.telegram || {};
         var wa = data.whatsapp || {};
-        statusEl.appendChild(
-          el(
-            "div",
-            "",
-            "Telegram: " + (tg.configured ? "Connected (" + (tg.guardian_name || "Guardian") + ")" : "Not configured")
-          )
-        );
-        statusEl.appendChild(
-          el("div", "", "WhatsApp: " + (wa.configured ? "Connected" : "Not configured"))
-        );
+        statusEl.className = "status-list";
+        [
+          ["Telegram", tg.configured, tg.configured ? tg.guardian_name || "Guardian" : ""],
+          ["WhatsApp", wa.configured, ""]
+        ].forEach(function (ch) {
+          var item = el("div", "status-item");
+          item.appendChild(el("span", "status-name", ch[0]));
+          if (ch[2]) {
+            item.appendChild(el("span", "status-detail", ch[2]));
+          }
+          item.appendChild(
+            el("span", ch[1] ? "pill pill-success" : "pill pill-muted", ch[1] ? "Connected" : "Not configured")
+          );
+          statusEl.appendChild(item);
+        });
       })
       .catch(function (err) {
         statusEl.textContent = err.message;
@@ -2847,7 +2864,7 @@
   }
 
   function renderLimitsModule(container) {
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel form-panel");
     var info = el("p", "muted", "");
 
     function showUsage(summary) {
@@ -2966,7 +2983,7 @@
   }
 
   function renderAgentDoorModule(container) {
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel doc-panel");
     var statusEl = el("div", "muted", "Loading MCP server info...");
     panel.appendChild(statusEl);
     container.appendChild(panel);
@@ -3035,7 +3052,7 @@
       return;
     }
     var mandateId = (state.activeMandate && state.activeMandate.mandate_id) || "mandate-demo-1";
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel doc-panel");
     var statusEl = el("div", "muted", labelText("Loading your Mandate Passport...", "ನಿಮ್ಮ ಮ್ಯಾಂಡೇಟ್ ಪಾಸ್‌ಪೋರ್ಟ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ..."));
     var details = el("div", "");
     var out = el("div", "result-slot");
@@ -3182,7 +3199,7 @@
   }
 
   function renderShieldModule(container) {
-    var panel = el("div", "control-panel");
+    var panel = el("div", "control-panel form-panel");
     var ta = el("textarea", "text-input");
     ta.rows = 4;
     ta.maxLength = 1000;
@@ -3284,14 +3301,14 @@
   }
 
   function renderSettingsModule(container) {
-    var panel = el("div", "control-panel");
-    var pinBtn = el("button", "pill pill-gold", "Reset / Change PIN");
+    var panel = el("div", "control-panel form-panel");
+    var pinBtn = el("button", "secondary-btn", "Reset / Change PIN");
     pinBtn.type = "button";
     pinBtn.addEventListener("click", function () {
       showPinModal("Enter your demo PIN.");
     });
 
-    var resetBtn = el("button", "pill pill-muted", "Reset demo");
+    var resetBtn = el("button", "secondary-btn", "Reset demo");
     resetBtn.type = "button";
     var out = el("div", "result-slot");
     resetBtn.addEventListener("click", async function () {
