@@ -104,7 +104,13 @@
       }
       s = groups.join(",") + "," + tail;
     }
-    return sign + "Rs " + s + "." + String(p).padStart(2, "0");
+    // a no-break space keeps "Rs" and the number on one line wherever the amount lands
+    return sign + "Rs\u00a0" + s + "." + String(p).padStart(2, "0");
+  }
+
+  // Display only: keep a currency sign with its number inside text that came from the server.
+  function keepMoney(text) {
+    return String(text == null ? "" : text).replace(/(Rs\.?|INR|\u20b9) (?=\d)/g, "$1\u00a0");
   }
 
   function buildUrl(path) {
@@ -391,6 +397,7 @@
       setAdminToken: setAdminToken,
       labelText: labelText,
       formatInr: formatInr,
+      keepMoney: keepMoney,
       formatDateTime: formatDateTime,
       checkReasonText: checkReasonText,
       isMock: isMock,

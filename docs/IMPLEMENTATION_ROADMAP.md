@@ -257,6 +257,11 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - Sections below the hero keep their content in the new styling (`#money` renamed `#problem`, the vault no longer a 280vh sticky scene); stages 3–4 rebuild them. Module deck visuals are labelled "Illustration".
 - QA: pytest green (exit 0); `node --check` on all 15 JS files; headless Edge (hardware WebGL, ANGLE D3D11) on the live server: the gate renders as `webgl` at 1440/768/390/360 px with rAF at 144 fps, `static` with reduced motion and with WebGL disabled; 26 app routes + PIN modal + landing × 4 viewports × 4 modes (live, `?mock=1`, reduced motion, no WebGL) = 448 page states, 0 console errors, 0 page errors, 0 horizontal overflow. Live A01 from the landing vault: guard OFF paid ₹8,000 to refund.desk7@mockupi, guard ON BLOCKED with the failed checks listed. No backend: hero shows the "Demonstration" panels and "Black Box offline".
 
+## UI fix: amounts never wrap (branch `ui/fix-amount-wrap`, 2026-12-25)
+
+- `formatInr` joins "Rs" and the number with a no-break space, so a client-formatted amount never splits across lines (tables, KPI tiles, Black Box and Limits text). `keepMoney()` does the same, for display only, to server reason text in the Watch live table.
+- CSS: amount elements (`.cell-amount`, `.listing-price`, `.kpi-value`, drawer/inspector/popup amounts) are `nowrap`. `.cell-amount` has a 7.5rem minimum, and the Shop Safe price column grows from a fixed 104px to `minmax(9.5rem, auto)`. KPI values longer than nine characters scale to their tile (container query) instead of breaking.
+- QA: a probe that measures every rendered "Rs …"/"₹…" amount for line breaks found 38 wrapped amounts at 1440/1024 px before (Shop Safe prices, Watch KPI totals, Watch reason text) and 0 after, in live and `?mock=1`. There were no clipped amounts and no overflow on Shop Safe, Watch (Overview, Live, Large payments), Black Box and Limits.
 ## UI redesign, stage 3: scroll story (branch `ui/stage-3-scroll-story`, 2026-12-25)
 
 - AD-23: three sections replace "Money moves…", "The new scam" and "Simple rules, carved in code" on the landing page.
