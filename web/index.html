@@ -10,8 +10,9 @@
   <link rel="preload" href="vendor/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="tokens.css" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="editorial.css" />
 </head>
-<body>
+<body class="ds-page-bg">
   <!-- Module sidebar (v1.1): every module, grouped; filled by app.js renderSideNav() -->
   <aside id="side-nav" class="side-nav" aria-label="Modules">
     <div class="side-nav-head">
@@ -62,11 +63,12 @@
       <!-- 0. Ask (Shopping Chat & Mandate) -->
       <section id="screen-ask" class="screen active" aria-labelledby="tab-ask">
         <div class="section-head">
-          <h2 id="ask-heading">Ask</h2>
+          <h2 id="ask-heading" data-eyebrow-en="Ask" data-eyebrow-kn="ಕೇಳಿ">What should your agent buy?</h2>
           <p id="ask-sub" class="muted">Tell Dwarapala what you want to buy and your price limit.</p>
         </div>
 
-        <div id="ask-chips" class="chip-row" aria-label="Example prompts">
+        <p id="ask-chips-label" class="ed-label">Try an example</p>
+        <div id="ask-chips" class="chip-row" aria-labelledby="ask-chips-label">
           <button type="button" class="chip-btn" data-prompt="I want to buy a laptop under ₹60,000.">Laptop under ₹60,000</button>
           <button type="button" class="chip-btn" data-prompt="I need 5 kg rice within ₹500.">5 kg rice within ₹500</button>
           <button type="button" class="chip-btn" data-prompt="Find me shoes below ₹2,000.">Shoes below ₹2,000</button>
