@@ -1,7 +1,7 @@
 /* =====================================================================
-   Dwarapala design tokens (AD-21). Shared by the app (/app/) and the landing page.
-   Deep midnight navy, electric cyan primary, emerald / amber / coral status colours,
-   off-white text with blue-grey secondary text. IBM Plex + Noto Sans Kannada (vendored, OFL).
+   Dwarapala design tokens (AD-21, palette AD-29). Linked by the app (/app/index.html).
+   The palette is the landing page's: black stone #0A0908, warm ink #F4EFE6, gold #F2B544 /
+   #FFE2A3, ember only for scams. IBM Plex + Noto Sans Kannada (vendored, OFL).
    Glass is for chrome (nav, header, overlays, key cards). Dense data sits on solid surfaces.
    Colour channels are also exposed as "R G B" triplets so tints stay on-token:
    rgb(var(--accent-rgb) / 0.16).
@@ -22,69 +22,76 @@
 :root {
   color-scheme: dark;
 
-  /* --- background: midnight navy to near-black --- */
-  --bg-0: #04070f;           /* page edge, near-black */
-  --bg-1: #070d1a;           /* page */
-  --bg-2: #0b1324;           /* page top glow end */
-  /* the one page background, shared by the landing page and the app (.ds-page-bg) */
+  /* --- palette of the landing page (web/landing.html): black stone, warm ink, one gold light --- */
+  --ink: #F4EFE6;            /* warm ink */
+  --gold-1: #F2B544;         /* gold */
+  --gold-2: #FFE2A3;         /* pale gold */
+  --ember: #E5482E;          /* scams only */
+
+  /* --- background --- */
+  --bg-0: #050403;           /* page edge */
+  --bg-1: #0A0908;           /* page: the landing base */
+  --bg-2: #15110C;           /* warm lift under the glow */
+  /* the one page background (.ds-page-bg): landing base, a gold glow from the top like the
+     landing hero's lamp, and the hero's warm vignette towards the edges */
   --page-bg-color: var(--bg-1);
   --page-bg-image:
-    radial-gradient(1200px 700px at 78% 8%, rgb(var(--accent-rgb) / 0.10), transparent 60%),
-    radial-gradient(900px 600px at 6% 100%, rgb(var(--accent-rgb) / 0.04), transparent 60%),
-    linear-gradient(180deg, var(--bg-2) 0%, var(--bg-1) 60vh, var(--bg-0) 100%);
+    radial-gradient(60% 55% at 70% 0%, rgb(242 181 68 / 0.16), transparent 70%),
+    radial-gradient(45% 40% at 8% 100%, rgb(242 181 68 / 0.05), transparent 70%),
+    radial-gradient(120% 90% at 50% 0%, transparent 45%, rgb(0 0 0 / 0.55) 100%);
 
   /* --- solid surfaces (dense data, tables, logs) --- */
-  --surface-solid: #0e1729;  /* panels */
-  --surface-solid-2: #121d33;/* raised rows, tiles */
-  --surface-solid-3: #172641;/* selected / hover */
-  --surface-sunken: #08101f; /* code, logs, inputs */
+  --surface-solid: #15110C;
+  --surface-solid-2: #1C1610;
+  --surface-solid-3: #261E15;
+  --surface-sunken: #0E0B08;
 
   /* --- glass (chrome only) --- */
-  --surface-glass: rgba(16, 27, 48, 0.62);
-  --surface-glass-strong: rgba(14, 24, 43, 0.80);
-  --blur-sm: blur(8px) saturate(130%);
-  --blur-md: blur(16px) saturate(140%);
-  --highlight-inner: inset 0 1px 0 rgba(200, 225, 255, 0.07);
-  --shadow-soft: 0 12px 32px rgba(1, 4, 12, 0.45), 0 2px 6px rgba(1, 4, 12, 0.30);
-  --shadow-overlay: 0 24px 64px rgba(1, 4, 12, 0.65);
+  --surface-glass: rgb(24 19 13 / 0.66);
+  --surface-glass-strong: rgb(18 14 10 / 0.86);
+  --blur-sm: blur(8px) saturate(120%);
+  --blur-md: blur(16px) saturate(125%);
+  --highlight-inner: inset 0 1px 0 rgb(255 226 163 / 0.07);
+  --shadow-soft: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.35);
+  --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.7);
 
-  /* --- lines --- */
-  --line-rgb: 148 178 230;
+  /* --- lines (warm) --- */
+  --line-rgb: 244 225 190;
   --border-hairline: rgb(var(--line-rgb) / 0.14);
   --border-strong: rgb(var(--line-rgb) / 0.28);
 
-  /* --- text (AA on every surface above, see docs/DECISIONS.md AD-21) --- */
-  --text: #e8eef8;
-  --text-strong: #f5f8fd;
-  --text-muted: #a9b8d1;     /* 8.4:1 on --surface-solid */
-  --text-faint: #8597b5;     /* 5.6:1 on --surface-solid */
-  --text-disabled: #5f6f8c;
+  /* --- text (AA on --bg-1 and every surface above) --- */
+  --text: var(--ink);        /* 17:1 on --bg-1 */
+  --text-strong: #FFFAF2;
+  --text-muted: #CFC6B8;     /* 11:1 on --bg-1 */
+  --text-faint: #A9A296;     /* landing muted, 7.6:1 on --bg-1, 6.7:1 on --surface-solid-2 */
+  --text-disabled: #6F685E;
 
-  /* --- primary: electric cyan --- */
-  --accent-rgb: 34 211 238;
-  --accent: #22d3ee;
-  --accent-strong: #8be9f7;  /* accent text on dark */
-  --accent-deep: #0e9fbd;
-  --on-accent: #03141b;      /* text on a cyan fill (12:1) */
+  /* --- primary: gold --- */
+  --accent-rgb: 242 181 68;
+  --accent: var(--gold-1);
+  --accent-strong: var(--gold-2); /* gold text on dark */
+  --accent-deep: #C98B1E;
+  --on-accent: #1A1206;      /* text on a gold fill (10:1) */
 
   /* --- status --- */
-  --success-rgb: 16 185 129;
-  --success: #10b981;
-  --success-text: #6ee7b7;
-  --on-success: #021a12;
+  --success-rgb: 56 178 108;
+  --success: #38B26C;
+  --success-text: #86E3AD;
+  --on-success: #04170C;
   --warning-rgb: 245 158 11;
-  --warning: #f59e0b;
-  --warning-text: #fcd34d;
-  --on-warning: #1c1100;
-  --danger-rgb: 242 95 92;
-  --danger: #f25f5c;
-  --danger-fill: #c93a37;    /* white text on it: 5.1:1 */
-  --danger-text: #ff9e98;
-  --info-rgb: 147 112 219;   /* "simulated" tags */
+  --warning: #F59E0B;
+  --warning-text: #FFCD7D;
+  --on-warning: #1C1100;
+  --danger-rgb: 229 72 46;
+  --danger: var(--ember);
+  --danger-fill: #B8321C;    /* white text on it: 5.6:1 */
+  --danger-text: #FFA594;
+  --info-rgb: 167 139 250;   /* "simulated" tags */
 
-  /* --- identity: one brass tone, for the ದ್ವಾರಪಾಲ wordmark and door mark only --- */
-  --brand-brass: #d9b26a;
-  --brand-brass-deep: #a9823e;
+  /* --- identity: the door mark and the Kannada wordmark --- */
+  --brand-brass: var(--gold-1);
+  --brand-brass-deep: #A9823E;
 
   /* --- type --- */
   --font-ui: "IBM Plex Sans", "Noto Sans Kannada", system-ui, sans-serif;
@@ -148,6 +155,7 @@
 .ds-page-bg {
   background-color: var(--page-bg-color);
   background-image: var(--page-bg-image);
+  background-attachment: fixed;
 }
 .ds-glass {
   background: var(--surface-glass);

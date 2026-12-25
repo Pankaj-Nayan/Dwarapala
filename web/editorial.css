@@ -1,5 +1,5 @@
 /* =====================================================================
-   Dwarapala app: editorial layer (AD-28). Loaded after styles.css, app only.
+   Dwarapala app: editorial layer (AD-28). Loaded after tokens.css and styles.css, app only.
    Big serif headings with one emphasised word, small tracked eyebrows, open
    full-width sections divided by hairlines, text links with "→" instead of
    heavy buttons, list rows with thin dividers, quiet hover. Colours, type and
@@ -38,7 +38,7 @@ body.ds-page-bg { background-color: var(--page-bg-color); background-image: var(
 }
 .ed-eyebrow::before { content: ""; flex: none; width: 32px; height: 1px; background: currentColor; opacity: 0.7; }
 .ed-label {
-  margin: 20px 0 -12px; font-size: 11px; letter-spacing: var(--ed-track); color: var(--text-faint);
+  margin: 16px 0 0; font-size: 11px; letter-spacing: var(--ed-track); color: var(--text-faint);
 }
 .ref-eyebrow { font-size: 10.5px !important; letter-spacing: 0.2em !important; color: var(--accent-strong); }
 
@@ -83,7 +83,7 @@ body.ds-page-bg { background-color: var(--page-bg-color); background-image: var(
 .top-bar {
   margin: 0 !important; padding: 14px var(--ed-gutter); border: 0 !important; border-bottom: 1px solid var(--ed-rule) !important;
   border-radius: 0 !important; box-shadow: none !important;
-  background: rgb(7 13 26 / 0.62) !important;
+  background: rgb(10 9 8 / 0.66) !important;
 }
 .brand-mark { width: 26px; height: 30px; background: transparent !important; color: var(--brand-brass) !important; border-radius: 0; }
 .brand-mark svg { width: 24px; height: 27px; }
@@ -97,6 +97,7 @@ body.ds-page-bg { background-color: var(--page-bg-color); background-image: var(
   display: inline-flex; align-items: center; gap: 8px; transition: color var(--ed-dur) var(--ed-ease);
 }
 .top-actions .pill:hover { color: var(--text-strong); }
+.top-actions .pill:not(.hidden) { display: inline-flex !important; align-items: center; }
 .top-actions .pill, .pill, .chip-btn, .lang-btn, .lang-picker { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 .top-actions .pill { font: 500 11px/1 var(--font-mono) !important; letter-spacing: 0.16em !important; }
 #mock-badge.pill { color: var(--warning-text) !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
@@ -114,9 +115,9 @@ body.ds-page-bg { background-color: var(--page-bg-color); background-image: var(
 
 /* ---------- sidebar: typographic, no boxes ---------- */
 .side-nav {
-  background: rgb(5 9 19 / 0.38) !important; box-shadow: none !important; border-right: 1px solid var(--ed-rule) !important;
+  background: rgb(8 7 6 / 0.45) !important; box-shadow: none !important; border-right: 1px solid var(--ed-rule) !important;
 }
-body[data-nav="drawer"] .side-nav, body.nav-open .side-nav { background: rgb(7 12 24 / 0.96) !important; }
+body[data-nav="drawer"] .side-nav, body.nav-open .side-nav { background: rgb(14 11 8 / 0.97) !important; }
 @media (prefers-reduced-transparency: reduce) { .side-nav { background: var(--bg-1) !important; } }
 .side-nav-head { min-height: 64px; padding: 14px 16px 10px 28px; border-bottom: 0; }
 .side-nav-title { font-size: 11px !important; letter-spacing: var(--ed-track) !important; color: var(--text-faint) !important; }
@@ -235,11 +236,11 @@ body[data-nav="drawer"] .side-nav, body.nav-open .side-nav { background: rgb(7 1
 #bb-protection > ul > li { background: transparent !important; border: 0 !important; border-top: 1px solid var(--ed-rule) !important; border-radius: 0 !important; padding: 12px 0 !important; }
 .status-item { padding: 16px 0 !important; }
 .status-name { font-family: var(--font-title); font-weight: 500; font-size: 18px; }
-.term-log { background: rgb(2 5 12 / 0.55) !important; border: 1px solid var(--ed-rule) !important; border-radius: 2px !important; }
+.term-log { background: rgb(5 4 3 / 0.6) !important; border: 1px solid var(--ed-rule) !important; border-radius: 2px !important; }
 
 /* tables */
 .ref-table-wrap, .ref-panel .ref-table-wrap { background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
-.ref-table thead, .ref-table thead th { background: rgb(7 13 26 / 0.92) !important; }
+.ref-table thead, .ref-table thead th { background: rgb(12 10 8 / 0.94) !important; }
 .ref-table th { padding: 12px 14px !important; font-size: 10px !important; letter-spacing: 0.18em !important; color: var(--text-faint) !important; border-bottom: 1px solid var(--ed-rule-strong) !important; }
 .ref-table td { padding: 14px !important; border-bottom: 1px solid var(--ed-rule) !important; }
 .ref-table tbody tr { transition: background-color var(--ed-dur) var(--ed-ease); }
@@ -416,9 +417,9 @@ span.pill, div.pill {
 .pill-success { border-radius: 2px; }
 
 /* ---------- overlays: PIN modal and drawers ---------- */
-.modal-backdrop, .drawer-backdrop { background: rgb(2 5 12 / 0.74) !important; }
+.modal-backdrop, .drawer-backdrop { background: rgb(3 2 1 / 0.74) !important; }
 .modal-card {
-  background: rgb(9 15 29 / 0.94) !important; border: 1px solid var(--ed-rule-strong) !important; border-radius: 0 !important;
+  background: rgb(17 14 10 / 0.96) !important; border: 1px solid var(--ed-rule-strong) !important; border-radius: 0 !important;
   box-shadow: 0 40px 90px rgb(0 0 0 / 0.55) !important; padding: clamp(28px, 4vw, 44px) !important;
 }
 .pin-card { max-width: 460px; gap: 14px; }
@@ -431,7 +432,7 @@ span.pill, div.pill {
 .pin-actions .primary-btn { flex: 1 1 auto; max-width: 260px; }
 .pin-hint { padding-top: 14px; border-top: 1px solid var(--ed-rule); }
 .drawer {
-  background: rgb(8 14 27 / 0.97) !important; border: 0 !important; border-left: 1px solid var(--ed-rule-strong) !important;
+  background: rgb(15 12 9 / 0.97) !important; border: 0 !important; border-left: 1px solid var(--ed-rule-strong) !important;
   border-radius: 0 !important; box-shadow: -30px 0 80px rgb(0 0 0 / 0.5) !important;
 }
 .drawer-head { padding-bottom: 16px; border-bottom: 1px solid var(--ed-rule); }
@@ -441,8 +442,8 @@ span.pill, div.pill {
 .drawer-amount, .insp-amount { font-family: var(--font-title) !important; font-weight: 500; letter-spacing: -0.01em; }
 
 /* ---------- map ---------- */
-.lmap-frame { border: 1px solid var(--ed-rule) !important; border-radius: 0 !important; box-shadow: none !important; background: rgb(4 8 17 / 0.6) !important; }
-.map-ctrl { background: rgb(7 13 26 / 0.8) !important; border: 1px solid var(--ed-rule-strong) !important; border-radius: 0 !important; }
+.lmap-frame { border: 1px solid var(--ed-rule) !important; border-radius: 0 !important; box-shadow: none !important; background: rgb(6 5 4 / 0.6) !important; }
+.map-ctrl { background: rgb(12 10 8 / 0.85) !important; border: 1px solid var(--ed-rule-strong) !important; border-radius: 0 !important; }
 .lpopup .leaflet-popup-content-wrapper, .leaflet-tooltip { border-radius: 0 !important; }
 .map-counts .count-row, .map-legend-list > * { border-bottom: 1px solid var(--ed-rule); }
 
@@ -469,6 +470,21 @@ body[data-lang="both"] :is(.ed-eyebrow, .ed-label, .ref-eyebrow, .ref-badge, .na
 }
 body[data-lang="kn"] :is(.ed-eyebrow, .ed-label, .ref-eyebrow, .ref-badge, .nav-group-label, .side-nav-title, .listing-head, .ref-table th,
   .sb-title, .kpi-label, .metric-label, .shop-group-head, .control-label, .kv-list dt) { font-size: 12px !important; }
+
+/* ---------- money never wraps: "Rs" and the number stay together (formatInr / keepMoney use a
+   no-break space); amount cells get room for lakh-sized values; long KPI totals scale down ---------- */
+.cell-amount, .listing-price, .kpi-value, .insp-amount, .drawer-amount, .lpop-amount, .ov-value, .metric-value, .why-vs-val {
+  white-space: nowrap; overflow-wrap: normal; word-break: keep-all;
+}
+.cell-amount { display: inline-block; min-width: 7.5rem; }
+.kpi-tile { container-type: inline-size; }
+.listing-head, .listing-table .listing-card { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(9.5rem, auto); }
+@media (max-width: 699px) {
+  .listing-table .listing-card { grid-template-columns: minmax(0, 1fr) auto; }
+  .cell-amount { min-width: 0; }
+}
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- phones ---------- */
 @media (max-width: 699px) {
