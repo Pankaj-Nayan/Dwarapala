@@ -2340,3 +2340,21 @@ h3, h4, .ref-panel-head h4, .why-title { font-family: var(--font-ui); font-weigh
 #bb-protection > ul > li { padding: 10px 12px; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 13px; color: var(--text); }
 .form-panel .segmented { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .form-panel + .result-slot:not(:empty), .doc-panel + .result-slot:not(:empty) { margin-top: 16px; }
+
+/* =====================================================================
+   UI redesign stage 6: responsive, performance and accessibility pass
+   ===================================================================== */
+/* first paint matches the layout app.js picks (no sidebar jump: CLS) */
+@media (min-width: 1100px) { body:not([data-nav]) { padding-left: var(--nav-w); } }
+@media (min-width: 700px) and (max-width: 1099px) {
+  body:not([data-nav]) { padding-left: var(--nav-rail); }
+  body:not([data-nav]) .side-nav { width: var(--nav-rail); }
+}
+@media (max-width: 699px) { body:not([data-nav]) .side-nav { transform: translateX(-104%); } }
+/* keyboard focus is always visible: inputs, selects and clickable rows get the shared ring */
+/* (an older rule forces box-shadow: none !important on inputs, so the ring is an outline) */
+.text-input:focus-visible, .select-input:focus-visible, .ref-select:focus-visible, .ref-input:focus-visible,
+.ref-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
+.ref-table tbody tr.clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* inline "see all" links meet the 24px minimum target (WCAG 2.5.8) */
+.ref-link { display: inline-flex; align-items: center; min-height: 24px; }

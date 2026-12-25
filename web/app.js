@@ -2504,6 +2504,7 @@
     input.type = "text";
     input.maxLength = 500;
     input.placeholder = tabs[0].ph;
+    input.setAttribute("aria-label", labelText("Value to check", "ಪರಿಶೀಲಿಸುವ ಮೌಲ್ಯ"));
 
     var scanBtn = el("button", "pill pill-gold hidden", "Scan QR with Camera");
     scanBtn.type = "button";

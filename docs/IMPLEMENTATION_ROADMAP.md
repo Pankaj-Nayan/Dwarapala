@@ -297,3 +297,10 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - Family: status rows with Connected / Not configured pills; test buttons are real buttons. Settings buttons likewise.
 - Check Before Pay: the four input types share one row. Black Box: protection headline and category tiles; UI font for hash labels.
 - No API, contract or backend change. AD-26.
+
+## UI redesign, stage 6: responsive, performance and accessibility pass, final QA (branch `ui/stage-6-polish-qa`, 2026-12-25)
+- Performance: `/app` static files gzipped (about 75% smaller JS/CSS); three.js stays lazy and is never fetched without WebGL or with reduced motion; app CLS 0.10 to 0 by painting the sidebar layout before JS.
+- Accessibility: audit of the landing page and all 26 app routes at 1440 and 390px (accessible names, alt text, text contrast against computed backgrounds, headings, landmarks, focus visibility, target size). Fixed: two unnamed inputs, focus ring on inputs, selects and clickable rows, 24px "see all" links. Text contrast: 0 failures below WCAG AA.
+- Responsive: route matrix at 1920, 1440, 1280, 1024, 768, 390, 360 and 844x390 landscape; 0 overflow.
+- Functional smoke on the live server: wrong and right PIN, Ask to locked mandate, clean Shop run AUTHORIZED, EN / ಕನ್ನಡ / Both, Leaflet map and offline fallback, Family status, mock mode.
+- AD-27.

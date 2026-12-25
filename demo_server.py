@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 import hmac
 
@@ -215,7 +216,8 @@ def create_demo_app(
     app.mount("/mcp", mcp_app, name="mcp")  # Agent Door: MCP Streamable HTTP
     app.add_middleware(_McpExactPath)
     if _WEB_DIR.is_dir():
-        app.mount("/app", StaticFiles(directory=str(_WEB_DIR), html=True), name="app")
+        # Gzip only the static web app (about 1.2 MB of JS/CSS uncompressed); API and MCP responses are untouched.
+        app.mount("/app", GZipMiddleware(StaticFiles(directory=str(_WEB_DIR), html=True), minimum_size=1024), name="app")
     app.include_router(create_razorpay_router(rail.razorpay), prefix="/razorpay")
     from integrations.sentra import HoldBuffer, create_sentra_router
     app.state.sentra_holds = HoldBuffer(hold_seconds=10.0)
