@@ -238,3 +238,12 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - Fail closed with a clear message: a `GatewayClientError` from any `/demo/*` call now returns `502` ("Nothing was paid") instead of an unhandled 500.
 - Web: 503 responses show the server's own detail (for example, Granite Speech unavailable) instead of always "Granite is warming up".
 - Verified: 275 tests green; all 13 headphone scenarios match `scenario.json` against a live server; audit chain verifies; every write route rejects missing PIN/token (except the agent's `/payment-requests` door, by design).
+
+## UI redesign, stage 1: design system (branch `ui/stage-1-design-system`, 2026-12-25)
+
+- AD-21: new `web/tokens.css` (fonts, navy/cyan palette, status colours with RGB triplets, glass and solid surfaces, borders, shadows, radius, spacing, type and motion scales, reduced-transparency and no-`backdrop-filter` fallbacks), linked before `styles.css` in `web/index.html`.
+- `styles.css`: the three competing `:root` blocks (gold glass, warm glass, heritage) became one alias block onto the tokens; duplicate `@font-face` rules, the stacked page backgrounds and the glow layer were removed; every warm colour literal (about 440) was mapped onto a token by a script that refuses unknown values. No selector, markup or layout change.
+- Glass only on chrome (header, sidebar, drawer, PIN modal, map popups); panels, tables and logs stay solid. Status pills for AUTHORIZED / BLOCKED / PENDING and the other badges. Brass kept for the door mark and ದ್ವಾರಪಾಲ wordmark. Esri dark tiles tinted towards navy (tile pane only). JS chart and marker colours (`app.js` risk meter, `watch.js` map) read the tokens.
+- QA: pytest green (exit 0); `node --check` on all 14 JS files; headless Edge on a fresh server, 26 routes (every module and sub-tab) plus the PIN modal and the landing page at 1440×900, 768×1024, 390×844 and 360×740 in four modes (live, `?mock=1`, reduced motion, WebGL disabled): 448 page states, 0 console errors, 0 page errors, 0 horizontal overflow. Live Guard OFF (paid ₹8,000) vs ON (BLOCKED, 6 failed checks, hidden text shown) on A01 in `#compare` at 1440 and 390 px (EN + Both); Watch map with simulated markers and popup; reduced transparency verified solid. WCAG AA computed for every text token on every surface.
+- Landing page untouched in this stage (it adopts `tokens.css` in stage 2).
+
