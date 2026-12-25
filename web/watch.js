@@ -84,7 +84,9 @@
         });
       }
       tile.appendChild(ctx.el("span", "kpi-label", it.label));
-      tile.appendChild(ctx.el("span", "kpi-value", String(it.value)));
+      var valueText = String(it.value);
+      // long values (lakh-sized amounts) scale to the tile instead of wrapping
+      tile.appendChild(ctx.el("span", valueText.length > 9 ? "kpi-value kpi-value-long" : "kpi-value", valueText));
       if (it.sub) {
         tile.appendChild(ctx.el("span", "kpi-sub", it.sub));
       }
@@ -216,9 +218,9 @@
     }
     d.appendChild(top);
     if (e.failed && e.failed.length) {
-      d.appendChild(ctx.el("span", "cell-reason", e.failed.map(function (f) {
+      d.appendChild(ctx.el("span", "cell-reason", ctx.keepMoney(e.failed.map(function (f) {
         return f.reason || f.check;
-      }).join("; ")));
+      }).join("; "))));
     }
     return d;
   }

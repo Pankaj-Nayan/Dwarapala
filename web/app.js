@@ -104,7 +104,13 @@
       }
       s = groups.join(",") + "," + tail;
     }
-    return sign + "Rs " + s + "." + String(p).padStart(2, "0");
+    // a no-break space keeps "Rs" and the number on one line wherever the amount lands
+    return sign + "Rs\u00a0" + s + "." + String(p).padStart(2, "0");
+  }
+
+  // Display only: keep a currency sign with its number inside text that came from the server.
+  function keepMoney(text) {
+    return String(text == null ? "" : text).replace(/(Rs\.?|INR|\u20b9) (?=\d)/g, "$1\u00a0");
   }
 
   function buildUrl(path) {
@@ -115,11 +121,17 @@
     return sessionStorage.getItem(PIN_STORAGE_KEY) || "";
   }
 
+  var pinReturnFocus = null;
+
   function showPinModal(message) {
     var overlay = document.getElementById("pin-overlay");
+    if (overlay.classList.contains("hidden")) {
+      pinReturnFocus = document.activeElement;
+    }
     var msg = document.getElementById("pin-message");
     var input = document.getElementById("pin-input");
-    msg.textContent = message || "Enter the one-time demo PIN to authorize shopping runs.";
+    msg.textContent = (message || "Enter the one-time demo PIN to authorize shopping runs.") +
+      (isMock ? " Mock mode: any PIN works (e.g. 1234)." : "");
     input.value = "";
     overlay.classList.remove("hidden");
     input.focus();
@@ -127,6 +139,10 @@
 
   function hidePinModal() {
     document.getElementById("pin-overlay").classList.add("hidden");
+    if (pinReturnFocus && typeof pinReturnFocus.focus === "function" && document.contains(pinReturnFocus)) {
+      pinReturnFocus.focus();
+    }
+    pinReturnFocus = null;
   }
 
   function updatePinBadge() {
@@ -391,6 +407,7 @@
       setAdminToken: setAdminToken,
       labelText: labelText,
       formatInr: formatInr,
+      keepMoney: keepMoney,
       formatDateTime: formatDateTime,
       checkReasonText: checkReasonText,
       isMock: isMock,
@@ -3569,16 +3586,24 @@
     }
     updatePinBadge();
 
-    if (!getPin()) {
-      showPinModal(
-        isMock
-          ? "Mock mode enabled. Enter any PIN (e.g. 1234) to unlock."
-          : "Enter the one-time demo PIN to authorize shopping runs."
-      );
-    }
+    // Every screen can be browsed without a PIN: the modal opens only when an action needs one
+    // (apiCall with needsPin, a 401) or from the PIN button in the header.
 
     document.getElementById("pin-status-btn").addEventListener("click", function () {
       showPinModal("Update your demo PIN.");
+    });
+
+    // The modal never blocks: the request that needed a PIN has already stopped, so closing is safe.
+    document.getElementById("pin-cancel").addEventListener("click", hidePinModal);
+    document.getElementById("pin-overlay").addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) {
+        hidePinModal();
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !document.getElementById("pin-overlay").classList.contains("hidden")) {
+        hidePinModal();
+      }
     });
 
     document.getElementById("pin-form").addEventListener("submit", function (e) {
