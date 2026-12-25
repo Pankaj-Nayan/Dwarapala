@@ -127,7 +127,13 @@
     if (checksShown || !(count > 0) || !$("st-checks")) return;
     try {
       var d = await getJSON("/feed/" + (count - 1));
-      if (Array.isArray(d.checks) && d.checks.length) { setText($("st-checks"), String(d.checks.length)); checksShown = true; }
+      if (Array.isArray(d.checks) && d.checks.length) {
+        var names = d.checks.map(function (c) { return c.check; }).filter(function (n) { return n && n !== "family_approval"; });
+        setText($("st-checks"), String(names.length));
+        checksShown = true;
+        // the "How it works" card lists the same checks, in the gateway's order
+        document.dispatchEvent(new CustomEvent("dwarapala:checks", { detail: names }));
+      }
     } catch (e) { /* keep the static figure */ }
   }
 
