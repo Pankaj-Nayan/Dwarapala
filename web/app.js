@@ -2432,12 +2432,14 @@
     var bgPath = document.createElementNS(svgNS, "path");
     bgPath.setAttribute("d", "M10 62a50 50 0 0 1 100 0");
     bgPath.setAttribute("fill", "none");
-    bgPath.setAttribute("stroke", "rgba(255,255,255,0.12)");
+    bgPath.setAttribute("stroke", "rgba(148,178,230,0.16)");
     bgPath.setAttribute("stroke-width", "10");
     bgPath.setAttribute("stroke-linecap", "round");
     svg.appendChild(bgPath);
 
-    var color = level === "red" ? "#e5482e" : (level === "amber" ? "#f59e0b" : "#38b26c");
+    var tokens = getComputedStyle(document.documentElement);
+    var tone = level === "red" ? ["--danger", "#f25f5c"] : (level === "amber" ? ["--warning", "#f59e0b"] : ["--success", "#10b981"]);
+    var color = tokens.getPropertyValue(tone[0]).trim() || tone[1];
     var fgPath = document.createElementNS(svgNS, "path");
     fgPath.setAttribute("d", "M10 62a50 50 0 0 1 100 0");
     fgPath.setAttribute("fill", "none");

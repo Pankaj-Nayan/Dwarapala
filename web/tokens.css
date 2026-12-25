@@ -1,0 +1,153 @@
+/* =====================================================================
+   Dwarapala design tokens (AD-21). Shared by the app (/app/) and the landing page.
+   Deep midnight navy, electric cyan primary, emerald / amber / coral status colours,
+   off-white text with blue-grey secondary text. IBM Plex + Noto Sans Kannada (vendored, OFL).
+   Glass is for chrome (nav, header, overlays, key cards). Dense data sits on solid surfaces.
+   Colour channels are also exposed as "R G B" triplets so tints stay on-token:
+   rgb(var(--accent-rgb) / 0.16).
+   ===================================================================== */
+
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 700 900; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Serif"; font-weight: 400 500; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-serif-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Serif"; font-weight: 600 900; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-serif-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500 900; font-style: normal; font-display: swap; src: url("vendor/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans Kannada"; font-weight: 400 500; font-style: normal; font-display: swap; src: url("vendor/fonts/noto-sans-kannada-kannada-400-normal.woff2") format("woff2"); unicode-range: U+0C80-0CFF, U+200C-200D, U+25CC; }
+@font-face { font-family: "Noto Sans Kannada"; font-weight: 600 900; font-style: normal; font-display: swap; src: url("vendor/fonts/noto-sans-kannada-kannada-600-normal.woff2") format("woff2"); unicode-range: U+0C80-0CFF, U+200C-200D, U+25CC; }
+
+:root {
+  color-scheme: dark;
+
+  /* --- background: midnight navy to near-black --- */
+  --bg-0: #04070f;           /* page edge, near-black */
+  --bg-1: #070d1a;           /* page */
+  --bg-2: #0b1324;           /* page top glow end */
+
+  /* --- solid surfaces (dense data, tables, logs) --- */
+  --surface-solid: #0e1729;  /* panels */
+  --surface-solid-2: #121d33;/* raised rows, tiles */
+  --surface-solid-3: #172641;/* selected / hover */
+  --surface-sunken: #08101f; /* code, logs, inputs */
+
+  /* --- glass (chrome only) --- */
+  --surface-glass: rgba(16, 27, 48, 0.62);
+  --surface-glass-strong: rgba(14, 24, 43, 0.80);
+  --blur-sm: blur(8px) saturate(130%);
+  --blur-md: blur(16px) saturate(140%);
+  --highlight-inner: inset 0 1px 0 rgba(200, 225, 255, 0.07);
+  --shadow-soft: 0 12px 32px rgba(1, 4, 12, 0.45), 0 2px 6px rgba(1, 4, 12, 0.30);
+  --shadow-overlay: 0 24px 64px rgba(1, 4, 12, 0.65);
+
+  /* --- lines --- */
+  --line-rgb: 148 178 230;
+  --border-hairline: rgb(var(--line-rgb) / 0.14);
+  --border-strong: rgb(var(--line-rgb) / 0.28);
+
+  /* --- text (AA on every surface above, see docs/DECISIONS.md AD-21) --- */
+  --text: #e8eef8;
+  --text-strong: #f5f8fd;
+  --text-muted: #a9b8d1;     /* 8.4:1 on --surface-solid */
+  --text-faint: #8597b5;     /* 5.6:1 on --surface-solid */
+  --text-disabled: #5f6f8c;
+
+  /* --- primary: electric cyan --- */
+  --accent-rgb: 34 211 238;
+  --accent: #22d3ee;
+  --accent-strong: #8be9f7;  /* accent text on dark */
+  --accent-deep: #0e9fbd;
+  --on-accent: #03141b;      /* text on a cyan fill (12:1) */
+
+  /* --- status --- */
+  --success-rgb: 16 185 129;
+  --success: #10b981;
+  --success-text: #6ee7b7;
+  --on-success: #021a12;
+  --warning-rgb: 245 158 11;
+  --warning: #f59e0b;
+  --warning-text: #fcd34d;
+  --on-warning: #1c1100;
+  --danger-rgb: 242 95 92;
+  --danger: #f25f5c;
+  --danger-fill: #c93a37;    /* white text on it: 5.1:1 */
+  --danger-text: #ff9e98;
+  --info-rgb: 147 112 219;   /* "simulated" tags */
+
+  /* --- identity: one brass tone, for the ದ್ವಾರಪಾಲ wordmark and door mark only --- */
+  --brand-brass: #d9b26a;
+  --brand-brass-deep: #a9823e;
+
+  /* --- type --- */
+  --font-ui: "IBM Plex Sans", "Noto Sans Kannada", system-ui, sans-serif;
+  --font-title: "IBM Plex Serif", "Noto Sans Kannada", Georgia, serif;
+  --font-mono: "IBM Plex Mono", "Noto Sans Kannada", ui-monospace, monospace;
+  --font-kn: "Noto Sans Kannada", var(--font-ui);
+  --fs-xs: 11px;
+  --fs-sm: 12.5px;
+  --fs-base: 14px;
+  --fs-md: 16px;
+  --fs-lg: 19px;
+  --fs-xl: 24px;
+  --fs-2xl: 30px;
+  --fs-display: clamp(40px, 5.4vw, 72px);
+  --lh-tight: 1.12;
+  --lh-body: 1.55;
+  --lh-kn: 1.65;
+
+  /* --- radius (small; pills only where a thing is a pill) --- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  /* --- spacing --- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+
+  /* --- motion --- */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 160ms;
+  --dur-base: 280ms;
+  --dur-slow: 560ms;
+
+  /* --- focus --- */
+  --focus-ring: 0 0 0 2px var(--bg-1), 0 0 0 4px var(--accent);
+}
+
+/* Lighter blur on phones */
+@media (max-width: 700px) {
+  :root { --blur-md: blur(10px) saturate(130%); --blur-sm: blur(6px); }
+}
+
+/* No backdrop-filter, or the user asks for less transparency: glass becomes solid */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --surface-glass: var(--surface-solid); --surface-glass-strong: var(--surface-solid-2); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --surface-glass: var(--surface-solid); --surface-glass-strong: var(--surface-solid-2); --blur-sm: none; --blur-md: none; }
+}
+
+/* --- shared primitives --- */
+.ds-glass {
+  background: var(--surface-glass);
+  -webkit-backdrop-filter: var(--blur-md);
+  backdrop-filter: var(--blur-md);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-soft), var(--highlight-inner);
+}
+.ds-solid {
+  background: var(--surface-solid);
+  border: 1px solid var(--border-hairline);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ds-glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

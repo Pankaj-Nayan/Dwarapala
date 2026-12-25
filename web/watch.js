@@ -703,7 +703,22 @@
       maxZoom: 19
     }
   };
-  var TONE_COLOR = { danger: "#e5482e", ok: "#38b26c", warn: "#f59e0b", muted: "#8a7f6a" };
+  // Marker colours come from the design tokens (web/tokens.css); the literals are fallbacks.
+  function cssVar(name, fallback) {
+    try {
+      var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return v || fallback;
+    } catch (_e) {
+      return fallback;
+    }
+  }
+  var TONE_COLOR = {
+    danger: cssVar("--danger", "#f25f5c"),
+    ok: cssVar("--success", "#10b981"),
+    warn: cssVar("--warning", "#f59e0b"),
+    muted: cssVar("--text-faint", "#8597b5")
+  };
+  var SELECTED_STROKE = cssVar("--accent-strong", "#8be9f7");
 
   // Simplified Karnataka outline (lon, lat) for the offline map. Not an exact border.
   var OUTLINE = [
@@ -892,7 +907,7 @@
         var color = TONE_COLOR[p.tone] || TONE_COLOR.muted;
         var c = svgEl("circle", {
           cx: xy[0], cy: xy[1], r: p.radius * 1.1,
-          fill: color, "fill-opacity": 0.6, stroke: api.selected === p.id ? "#ffe7a8" : color,
+          fill: color, "fill-opacity": 0.6, stroke: api.selected === p.id ? SELECTED_STROKE : color,
           "stroke-width": api.selected === p.id ? 4 : 1.5, class: "svg-marker", tabindex: 0
         });
         var t = svgEl("title", {});
