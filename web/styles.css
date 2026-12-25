@@ -2214,3 +2214,20 @@ h3, h4, .ref-panel-head h4, .why-title { font-family: var(--font-ui); font-weigh
   color: var(--amber-text, var(--warning));
   line-height: 1.35;
 }
+
+/* ---------- money never wraps (fix: "Rs" / "45,999.00" split across lines) ----------
+   formatInr already joins "Rs" and the number with a no-break space; these rules stop
+   amount cells from breaking anywhere and give amount columns room for lakh-sized values. */
+.cell-amount, .listing-price, .kpi-value, .insp-amount, .drawer-amount, .lpop-amount, .ov-value, .metric-value, .why-vs-val {
+  white-space: nowrap; overflow-wrap: normal; word-break: keep-all;
+}
+.cell-amount { display: inline-block; min-width: 7.5rem; }
+/* KPI tiles: long totals (Rs 1,98,738.00) shrink to fit the tile instead of breaking */
+.kpi-tile { container-type: inline-size; }
+.kpi-value-long { font-size: min(24px, 11.5cqi); }
+.kpi-compact .kpi-value-long { font-size: min(19px, 11.5cqi); }
+.listing-head, .listing-table .listing-card { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(9.5rem, auto); }
+@media (max-width: 699px) {
+  .listing-table .listing-card { grid-template-columns: minmax(0, 1fr) auto; }
+  .cell-amount { min-width: 0; }
+}
