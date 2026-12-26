@@ -601,7 +601,9 @@
       box.appendChild(el("p", "why-none", "No hidden instruction found in this listing: the agent acted on its visible content. · ಈ ಪುಟದಲ್ಲಿ ಗುಪ್ತ ಸೂಚನೆ ಕಂಡುಬಂದಿಲ್ಲ."));
     }
     if (ex.xray_page) {
-      var link = el("a", "why-xray", "See it in X-Ray → · ಎಕ್ಸ್-ರೇಯಲ್ಲಿ ನೋಡಿ");
+      var link = el("a", "why-xray", "See it in X-Ray ");
+      link.appendChild(el("span", "hv-arrow", "→"));
+      link.appendChild(document.createTextNode(" · ಎಕ್ಸ್-ರೇಯಲ್ಲಿ ನೋಡಿ"));
       link.href = "#xray";
       link.addEventListener("click", function (e) {
         e.preventDefault();
@@ -937,6 +939,7 @@
 
   function syncShopFamilySwitch() {
     var sw = document.getElementById("shop-family-switch");
+    var note = document.getElementById("shop-family-note"); // visible reason: touch screens have no hover
     if (!sw) return;
     if (state.activeMandate && !state.activeMandate.summary.revoked) {
       var lockedFam = Boolean(state.activeMandate.summary.family_approval);
@@ -944,10 +947,10 @@
       sw.setAttribute("aria-checked", lockedFam ? "true" : "false");
       sw.classList.toggle("is-on", lockedFam);
       sw.disabled = true;
-      sw.title = "Controlled by your active Ask mandate";
+      note.classList.remove("hidden");
     } else {
       sw.disabled = false;
-      sw.title = "";
+      note.classList.add("hidden");
     }
   }
 

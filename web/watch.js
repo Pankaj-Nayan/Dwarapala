@@ -100,7 +100,8 @@
     var head = ctx.el("div", "ref-panel-head");
     head.appendChild(ctx.el("h4", "", title));
     if (linkText) {
-      var a = ctx.el("a", "ref-link", linkText + " →");
+      var a = ctx.el("a", "ref-link", linkText + " ");
+      a.appendChild(ctx.el("span", "hv-arrow", "→"));
       if (typeof linkTarget === "function") {
         a.href = "#";
         a.addEventListener("click", function (e) {

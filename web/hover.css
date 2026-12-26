@@ -1,0 +1,139 @@
+/* =====================================================================
+   Dwarapala hover and focus: the one shared set of rules (AD-30).
+   Linked LAST by the app (index.html) and the landing page (landing.html), so both feel the same.
+   Hover and :focus-visible always share a rule, so keyboard users see the same effect.
+   Do not add :hover rules in other files. Four families:
+     1 buttons   lift 1px, gold border or brighter fill, soft glow
+     2 links     gold text, underline slides in from the left, arrow moves 4px
+     3 rows      faint gold tint, brighter text (sidebar, tables, prompts, cards, log entries)
+     4 marks     icons, map markers, close buttons, switches, fields
+   Base rules in the app use !important, so these repeat it.
+   ===================================================================== */
+:root {
+  --hv-gold: #F2B544;
+  --hv-gold-bright: #FFE2A3;
+  --hv-text: #FFFAF2;
+  --hv-tint: rgb(242 181 68 / 0.08);
+  --hv-tint-strong: rgb(242 181 68 / 0.16);
+  --hv-glow: 0 0 22px rgb(242 181 68 / 0.28);
+  --hv-dur: 200ms;
+  --hv-ease: ease-out;
+}
+
+/* ---------- 1. buttons and pill buttons ---------- */
+.primary-btn, .ref-btn-primary, .chip-btn, .ref-chip, .map-ctrl, .nav-burger, .btn, .tg {
+  transition: transform var(--hv-dur) var(--hv-ease), background-color var(--hv-dur) var(--hv-ease),
+    border-color var(--hv-dur) var(--hv-ease), color var(--hv-dur) var(--hv-ease), box-shadow var(--hv-dur) var(--hv-ease);
+}
+:is(.primary-btn, .ref-btn-primary, .chip-btn, .ref-chip, .map-ctrl, .nav-burger):not(:disabled):is(:hover, :focus-visible) {
+  transform: translateY(-1px); background-color: var(--hv-tint-strong) !important; border-color: var(--hv-gold) !important;
+  color: var(--hv-text) !important; box-shadow: var(--hv-glow) !important;
+}
+/* landing page buttons: the gold ring turns solid, the white button turns pale gold */
+.btn:not(:disabled):is(:hover, :focus-visible) { transform: translateY(-1px); box-shadow: 0 0 28px rgb(242 181 68 / 0.35); }
+.btn:not(:disabled):is(:hover, :focus-visible)::before { background: linear-gradient(90deg, var(--hv-gold), var(--hv-gold-bright)); }
+.btn.white:not(:disabled):is(:hover, :focus-visible) { background-color: var(--hv-gold-bright); }
+.tg:is(:hover, :focus-visible) { transform: translateY(-1px); border-color: var(--hv-gold); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 0 28px rgb(242 181 68 / 0.35); }
+
+/* ---------- 2. text links, "→" links, text buttons and tabs ---------- */
+.ref-link, .why-xray, .mic-btn, .lang-btn, .subtab-btn, .ref-tab, .seg-btn, .main-content a:not([class]), .leaflet-control-attribution a,
+.nav nav a, .proof a, .mtxt a, footer a {
+  background-image: linear-gradient(var(--hv-gold), var(--hv-gold)) !important; background-repeat: no-repeat !important;
+  background-size: 0% 1px !important; background-position: 0 100% !important; background-origin: content-box !important;
+}
+.secondary-btn, .ref-btn:not(.ref-btn-primary), button.pill, a.pill, .danger-btn, .copy-btn,
+.ref-link, .why-xray, .mic-btn, .lang-btn, .subtab-btn, .ref-tab, .seg-btn, .main-content a:not([class]), .leaflet-control-attribution a,
+.nav nav a, .proof a, .mtxt a, footer a {
+  transition: background-size var(--hv-dur) var(--hv-ease), background-color var(--hv-dur) var(--hv-ease),
+    color var(--hv-dur) var(--hv-ease), text-decoration-color var(--hv-dur) var(--hv-ease);
+}
+:is(.secondary-btn, .ref-btn:not(.ref-btn-primary), button.pill, a.pill, .danger-btn, .copy-btn,
+  .ref-link, .why-xray, .mic-btn, .lang-btn, .subtab-btn, .ref-tab, .seg-btn, .main-content a:not([class]), .leaflet-control-attribution a,
+  .nav nav a, .proof a, .mtxt a, footer a):not(:disabled):is(:hover, :focus-visible) {
+  background-size: 100% 1px !important; color: var(--hv-gold) !important; text-decoration-color: transparent;
+}
+/* destructive actions and a live microphone keep their red: the underline and arrow carry the effect */
+.danger-btn:not(:disabled):is(:hover, :focus-visible), .mic-btn.listening:not(:disabled):is(:hover, :focus-visible) { color: #FFC2B5 !important; }
+/* the selected tab or language already has a gold rule, so it only changes colour */
+:is(.lang-btn, .subtab-btn, .ref-tab, .seg-btn).active { background-image: none !important; }
+#lang-picker .lang-btn.active:is(:hover, :focus-visible) { color: var(--hv-gold) !important; }
+#screen-ask .chat-input-row .send-btn:not(:disabled):is(:hover, :focus-visible) {
+  transform: none; background: transparent !important; box-shadow: none !important; color: var(--hv-gold) !important;
+}
+
+/* arrows: 4px to the right */
+.hv-arrow { display: inline-block; transition: transform var(--hv-dur) var(--hv-ease); }
+:is(.secondary-btn, .ref-btn, button.pill, a.pill, .danger-btn, .primary-btn, .ref-btn-primary)::after, #ask-chips .chip-btn::after {
+  transition: transform var(--hv-dur) var(--hv-ease);
+}
+:is(.secondary-btn, .ref-btn, button.pill, a.pill, .danger-btn, .primary-btn):not(:disabled):is(:hover, :focus-visible)::after,
+#ask-chips .chip-btn:is(:hover, :focus-visible)::after,
+a:is(:hover, :focus-visible) .hv-arrow { transform: translateX(4px); }
+
+/* ---------- 3. rows and cards ---------- */
+.nav-item, .ref-table tbody tr, .listing-table .listing-card, .feed-item, .audit-row, .bb-row, #bb-protection > ul > li,
+.stream-item, a.entity-row, .map-side-row, .layer-row, .bar-row, .preset-card, .pattern-card, a.kpi-tile, a.ov-stat, .mcard {
+  transition: background-color var(--hv-dur) var(--hv-ease), border-color var(--hv-dur) var(--hv-ease), color var(--hv-dur) var(--hv-ease);
+}
+#ask-chips .chip-btn { transition: background-color var(--hv-dur) var(--hv-ease), border-color var(--hv-dur) var(--hv-ease), color var(--hv-dur) var(--hv-ease); }
+:is(.nav-item, .ref-table tbody tr:not(.ref-empty-row), .listing-table .listing-card, .feed-item, .audit-row, .bb-row, .stream-item,
+  a.entity-row, .map-side-row, .layer-row, button.bar-row, .preset-card, .pattern-card, a.kpi-tile, a.ov-stat):not(:disabled):is(:hover, :focus-visible),
+#bb-protection > ul > li:hover {
+  background-color: var(--hv-tint) !important; color: var(--hv-text) !important;
+}
+#ask-chips .chip-btn:is(:hover, :focus-visible) {
+  transform: none; background-color: var(--hv-tint) !important; border-color: rgb(242 181 68 / 0.6) !important;
+  color: var(--hv-text) !important; box-shadow: none !important;
+}
+:is(tr, .listing-card, .feed-item, .stream-item, .entity-row, .map-side-row, .layer-row, .preset-card, .pattern-card):is(:hover, :focus-visible)
+  :is(.cell-main, .listing-title, .stream-title, .cell-sub, .stream-sub, .feed-sub, .cell-stack > .muted) { color: var(--hv-text); }
+:is(.preset-card, .pattern-card):is(:hover, :focus-visible) { border-color: rgb(242 181 68 / 0.6) !important; }
+/* the selected row stays stronger than a hovered one */
+.listing-table .listing-card.selected:is(:hover, :focus-visible), .map-side-row.active:is(:hover, :focus-visible),
+.layer-row.active:is(:hover, :focus-visible) { background-color: var(--hv-tint-strong) !important; }
+/* landing deck: the card itself is moved by the scroll script, so only its light changes */
+.mcard:is(:hover, :focus-within)::after { background-color: rgb(242 181 68 / 0.05); }
+.mcard::after { transition: background-color var(--hv-dur) var(--hv-ease); }
+
+/* ---------- 4. icons, markers, close buttons, switches, fields ---------- */
+.nav-icon, .nav-ext-icon, .nav-icon-btn, .nav-burger span, .brand-mark, .brand-title, .logo b, .ref-search, .guard-text, .mini-switch {
+  transition: color var(--hv-dur) var(--hv-ease), background-color var(--hv-dur) var(--hv-ease);
+}
+.nav-item:is(:hover, :focus-visible) :is(.nav-icon, .nav-ext-icon) { color: var(--hv-gold) !important; opacity: 1; }
+.nav-icon-btn:is(:hover, :focus-visible) { color: var(--hv-gold) !important; background-color: var(--hv-tint) !important; }
+.nav-burger:is(:hover, :focus-visible) span { background: var(--hv-gold); }
+.brand-link:is(:hover, :focus-visible) .brand-mark { color: var(--hv-gold-bright) !important; }
+.brand-link:is(:hover, :focus-visible) .brand-title, .logo:is(:hover, :focus-visible) b { color: var(--hv-gold); }
+
+.lmarker, .svg-marker { transition: stroke var(--hv-dur) var(--hv-ease), stroke-width var(--hv-dur) var(--hv-ease), fill-opacity var(--hv-dur) var(--hv-ease); }
+:is(.lmarker, .svg-marker):is(:hover, :focus-visible) { stroke: var(--hv-gold-bright); stroke-width: 4; fill-opacity: 0.95; outline: none; }
+
+.drawer-head .ref-btn { padding: 0 10px !important; }
+.drawer-head .ref-btn:is(:hover, :focus-visible) { background-color: var(--hv-tint-strong) !important; }
+.leaflet-container a.leaflet-popup-close-button:is(:hover, :focus-visible) { color: var(--hv-gold) !important; background-color: var(--hv-tint-strong); }
+
+.guard-track, .mini-track { transition: background-color var(--hv-dur) var(--hv-ease), box-shadow var(--hv-dur) var(--hv-ease); }
+.guard-switch:not(:disabled):is(:hover, :focus-visible) .guard-text, .mini-switch:not(:disabled):is(:hover, :focus-visible) { color: var(--hv-gold); }
+:is(.guard-switch, .mini-switch):not(:disabled):is(:hover, :focus-visible) :is(.guard-track, .mini-track) { box-shadow: 0 0 0 1px var(--hv-gold), var(--hv-glow); }
+
+:is(.text-input, .select-input, .ref-select, .ref-input, .ref-search input, .livepin input):not(:disabled):not(:focus):hover { border-color: rgb(242 181 68 / 0.6) !important; }
+
+#screen-ask .chat-input-row:hover:not(:focus-within) { border-bottom-color: rgb(242 181 68 / 0.6) !important; }
+
+/* ---------- keyboard focus: the same effect plus a gold outline ---------- */
+:is(a, button, input, select, textarea, tr, [tabindex]):focus-visible { outline: 2px solid var(--hv-gold); outline-offset: 3px; }
+:is(.nav-item, .ref-table tbody tr, .listing-card, .feed-item, .stream-item, .entity-row, .map-side-row, .layer-row, .bar-row, .kpi-tile):focus-visible {
+  outline: 2px solid var(--hv-gold) !important; outline-offset: -2px !important;
+}
+
+#screen-ask .chat-input-row .text-input:focus-visible { outline: none; } /* the whole row shows the focus */
+.ref-search input:focus-visible { outline: 2px solid var(--hv-gold) !important; }
+
+/* ---------- reduced motion: colour only, nothing moves or slides ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :is(.primary-btn, .ref-btn-primary, .chip-btn, .ref-chip, .map-ctrl, .nav-burger, .btn, .tg):not(:disabled):is(:hover, :focus-visible),
+  :is(.secondary-btn, .ref-btn, button.pill, a.pill, .danger-btn, .primary-btn, .chip-btn):is(:hover, :focus-visible)::after,
+  #ask-chips .chip-btn:is(:hover, :focus-visible)::after, a:is(:hover, :focus-visible) .hv-arrow { transform: none !important; }
+  .secondary-btn, .ref-btn, button.pill, a.pill, .danger-btn, .copy-btn, .ref-link, .why-xray, .mic-btn, .lang-btn, .subtab-btn, .ref-tab,
+  .seg-btn, .main-content a, .leaflet-control-attribution a, .lmarker, .svg-marker { transition-property: color, background-color, border-color, stroke !important; }
+}
