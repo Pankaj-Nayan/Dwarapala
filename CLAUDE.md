@@ -1,5 +1,17 @@
 # CLAUDE.md: working on Dwarapala
 
+## Git workflow (mandatory)
+
+- Never push to `main` and never merge into it, locally or on GitHub.
+- For every change:
+  1. Create a feature branch from the latest `main`.
+  2. Run the tests (`python -m pytest -q`).
+  3. Push only that branch.
+  4. Open a Pull Request that states what, why, files, tests and risks.
+  5. Wait for the owner's approval.
+- Never merge your own PRs.
+- Never force-push.
+
 Dwarapala is an AI-agent payment security gateway (VVCE Hackshetra 3.0, FinTech/Cybersecurity, IBM sponsor).
 
 **Core principle: AI can REQUEST payments; only deterministic code in `gateway/` can AUTHORIZE them.**
@@ -28,7 +40,7 @@ An LLM output never decides, skips or weakens a check. Every error fails closed 
 - Web: render API and attacker text with `textContent`, never `innerHTML`. No new CDNs (Razorpay checkout.js is the only one).
 - Secrets come only from environment variables. Never commit or print them.
 - Add new Python dependencies only when a phase calls for one, and pin it in `requirements.txt`.
-- Workflow: one branch per phase (`cc/<name>`) from an up-to-date main. Keep commits small. Before merging, `python -m pytest -q` must be all green and the feature must be tested live (server + curl.exe / Invoke-RestMethod + a browser check at 390px and desktop). Then `git merge --no-ff` into main and push. Never force-push.
+- Workflow: one branch per phase (`cc/<name>`) from an up-to-date main. Keep commits small. Before opening the PR, `python -m pytest -q` must be all green and the feature must be tested live (server + curl.exe / Invoke-RestMethod + a browser check at 390px and desktop). Then push the branch and open a PR (see "Git workflow (mandatory)").
 - After each phase, append to `docs/IMPLEMENTATION_ROADMAP.md`, and to `docs/DECISIONS.md` if a decision was made.
 
 ## How to run (Windows PowerShell)
