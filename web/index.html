@@ -89,13 +89,14 @@
             placeholder="e.g. Buy a laptop under ₹60,000 or 5 kg rice within ₹500"
             autocomplete="off"
           />
-          <button id="ask-mic-btn" type="button" class="mic-btn" aria-label="Granite Speech microphone" disabled>Mic</button>
+          <button id="ask-mic-btn" type="button" class="mic-btn" aria-describedby="ask-mic-note" disabled>Mic</button>
+          <span id="ask-mic-note" class="ask-mic-note hidden" role="status"></span>
           <button id="ask-send-btn" type="submit" class="primary-btn send-btn">Send</button>
         </form>
         <div class="ask-voice-row">
           <p id="ask-voice-hint" class="muted" role="status">Checking Granite Speech…</p>
           <select id="ask-voice-lang" class="select-input ask-voice-lang" aria-label="Voice input language">
-            <option value="en">English (Granite Speech)</option>
+            <option value="en">English</option>
             <option value="kn">ಕನ್ನಡ / Kannada (Browser)</option>
             <option value="hi">Hinglish / Hindi (Browser)</option>
           </select>

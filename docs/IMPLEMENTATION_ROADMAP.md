@@ -334,3 +334,9 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - New `web/hover.css`, linked last by the app and the landing page, holds all hover and `:focus-visible` rules (buttons, links, rows and cards, icons and markers). 200ms ease-out; reduced motion keeps only the colour change.
 - The reason the Shop Safe family switch is locked was only a hover tooltip; it is now visible text.
 - Landing scene, layout and text unchanged (same text length and page height before and after). AD-30.
+
+## Fix: Mic falls back to browser speech in one click (branch `fix/mic-auto-fallback`, 2026-12-26)
+- Mic works straight away with browser speech instead of staying disabled until `/demo/speech` answers. Granite Speech is still the first choice for English when the server reports it configured.
+- If Granite Speech fails (busy, 5xx, network), browser speech starts listening by itself and asks the user to repeat; except when it was only busy, Mic then stays on browser speech until the page is reloaded.
+- "Use browser speech" shows only as an alternative while Granite Speech is active. With no voice engine, "Voice needs Chrome or Edge, or Granite Speech installed" appears next to Mic. A second click stops listening.
+- Tests: `tests/web/test_mic_fallback.py` drives the real page in a headless Chromium browser with a fake recogniser (skipped when Playwright is not installed).

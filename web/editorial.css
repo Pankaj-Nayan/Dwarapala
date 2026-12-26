@@ -344,6 +344,7 @@ textarea.text-input { border: 1px solid var(--ed-rule-strong) !important; border
 .mic-btn:disabled { opacity: 0.5; }
 .mic-btn.listening { color: var(--danger-text) !important; }
 #screen-ask .chat-input-row .send-btn { min-height: 44px; padding: 0 4px !important; border: 0 !important; background: transparent !important; }
+.ask-mic-note { flex: 0 1 190px; font-size: 13px; line-height: 1.4; color: var(--warning-text); }
 .ask-voice-row { margin-top: 2px; }
 .ask-voice-row p { font-size: 13px; color: var(--text-faint); }
 .ask-voice-lang { min-height: 40px !important; }

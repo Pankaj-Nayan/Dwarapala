@@ -165,6 +165,8 @@ Install IBM's `granite-speech` CLI in a separate compatible environment and inst
 granite-speech download granite-speech-4.1-2b-plus --llama_cpp_quant Q4_K_M
 ```
 
+Granite Speech is optional. When it is configured and working, the Ask microphone uses it first; otherwise Mic uses browser speech (Chrome or Edge) with the same single click.
+
 Point `DWARAPALA_GRANITE_SPEECH_CLI` to the installed executable and restart. Use the same model cache for the download and the server. The app records mono 16 kHz WAV and lets the user edit the transcription before sending. The model supports English, French, German, Spanish and Portuguese. Ask currently records in English, and Kannada typed input remains available. IBM does not list Kannada for this model. [IBM Granite Speech setup](https://github.com/ibm-granite/granite-speech) · [Model languages](https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus)
 
 ### Run the CLI agents (Terminal 2, optional)
@@ -203,7 +205,7 @@ The suite needs no secrets, network access, Ollama, Telegram or Razorpay. Tests 
 | `Activate.ps1 cannot be loaded` | Run `Set-ExecutionPolicy -Scope Process Bypass` in that terminal first. |
 | Address already in use on port 8001 | Another server is running. Stop it, or use another port and set `GATEWAY_URL` to match. |
 | `Granite is warming up, try Scripted` | Ollama is not running, or the model is not pulled. Run `ollama pull granite4.2:3b`, or use the Scripted agent. |
-| Microphone button reports Granite Speech unavailable | `DWARAPALA_GRANITE_SPEECH_CLI` is unset, or `llama-cli` is not on `PATH`. Typed input still works. |
+| "Voice needs Chrome or Edge, or Granite Speech installed" next to Mic | The browser has no speech service (for example Brave or Firefox), and `DWARAPALA_GRANITE_SPEECH_CLI` is unset or `llama-cli` is not on `PATH`. Typed input still works. |
 | Telegram approvals never arrive | The guardian must open a private chat with the bot first. `TELEGRAM_GUARDIAN_CHAT_ID` must be the numeric user ID. Remove any Bot API webhook, and run only one polling instance. |
 | Razorpay shows `Not configured` | Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. The webhook also needs `RAZORPAY_WEBHOOK_SECRET` and a public HTTPS URL. |
 
