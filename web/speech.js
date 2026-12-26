@@ -1,5 +1,5 @@
 /* Granite Speech microphone: record a short 16 kHz PCM clip for local transcription,
-   with clean fallback support when Granite Speech is unavailable or non-English is chosen. */
+   and hand over to browser speech when Granite Speech is unavailable, fails or non-English is chosen. */
 (function () {
   "use strict";
 
@@ -58,6 +58,7 @@
     var context, stream, timer, frames, chunks, sourceRate, limit;
     var phase = "idle";
     var graniteConfigured = false;
+    var checked = false; // true once the server has said whether Granite Speech is there
     var browserAudioSupported = Boolean(
       navigator.mediaDevices && window.AudioContext && window.AudioWorkletNode && window.OfflineAudioContext
     );
@@ -83,7 +84,8 @@
     }
 
     function syncReadyState() {
-      if (phase !== "idle") return;
+      if (phase !== "idle" || options.isListening()) return;
+      options.onEngine(canUseGraniteNow());
       if (canUseGraniteNow()) {
         show("Microphone ready · Granite Speech · English", false);
         return;
@@ -93,10 +95,11 @@
         : !graniteConfigured
           ? "Granite Speech model or runtime unavailable."
           : "Granite Speech supports English only.";
-      if (typeof options.onFallbackReady === "function" && options.onFallbackReady(reason)) {
-        return;
-      }
+      // Browser speech needs no server check, so the button works from the start.
+      if (options.onFallbackReady(checked ? reason : "")) return;
+      if (!checked) return;
       show(reason + " You can type your order.", true);
+      options.onNoVoice(graniteConfigured && browserAudioSupported);
     }
 
     async function finish() {
@@ -118,11 +121,13 @@
         options.review(result.text);
         show("Transcription complete (Granite Speech). Review it before sending.", false);
       } catch (err) {
-        if (err && err.status === 503 && typeof options.onFallbackReady === "function") {
-          graniteConfigured = false;
-          if (options.onFallbackReady("Granite Speech unavailable right now.")) {
-            return;
-          }
+        // 401, 413 and 422 are about this request; anything else means Granite Speech is not working.
+        if (err && [401, 413, 422].indexOf(err.status) === -1 && options.browserSpeech()) {
+          if (err.status !== 429) graniteConfigured = false; // 429: only busy, try it again next time
+          phase = "idle";
+          show("", false);
+          options.fallbackClick("Granite Speech is not working. Please say it again: ");
+          return;
         }
         show((err && err.message) || "Recognition failed. Please try again.", false);
       } finally {
@@ -136,9 +141,7 @@
       if (phase !== "idle") return;
 
       if (!canUseGraniteNow()) {
-        if (typeof options.fallbackClick === "function") {
-          options.fallbackClick();
-        }
+        options.fallbackClick();
         return;
       }
 
@@ -172,6 +175,12 @@
       } catch (err) {
         release();
         phase = "idle";
+        if (["NotAllowedError", "NotFoundError", "NotReadableError"].indexOf(err.name) === -1 && options.browserSpeech()) {
+          graniteConfigured = false;
+          show("", false);
+          options.fallbackClick();
+          return;
+        }
         show(err.name === "NotAllowedError" ? "Microphone permission denied."
           : err.name === "NotFoundError" ? "No microphone found. You can type your order."
           : err.name === "NotReadableError" ? "Microphone unavailable or in use. You can type your order."
@@ -180,17 +189,17 @@
     });
     window.addEventListener("pagehide", release);
 
+    syncReadyState();
     options.availability().then(function (data) {
-      graniteConfigured = Boolean(data && data.configured);
-      syncReadyState();
-    }).catch(function () {
-      graniteConfigured = false;
+      return Boolean(data && data.configured);
+    }, function () {
+      return false;
+    }).then(function (configured) {
+      graniteConfigured = configured;
+      checked = true;
       syncReadyState();
     });
 
-    return {
-      refresh: syncReadyState,
-      isGraniteConfigured: function () { return graniteConfigured; }
-    };
+    return { refresh: syncReadyState };
   };
 })();

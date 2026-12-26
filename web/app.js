@@ -1719,6 +1719,8 @@
     var micBtn = document.getElementById("ask-mic-btn");
     var browserMic = document.getElementById("ask-browser-mic");
     var voiceHint = document.getElementById("ask-voice-hint");
+    var micNote = document.getElementById("ask-mic-note");
+    var NO_VOICE = "Voice needs Chrome or Edge, or Granite Speech installed";
     var voiceLangSelect = document.getElementById("ask-voice-lang");
     var useTranscript = document.getElementById("ask-review-voice");
     var preview = document.getElementById("ask-transcript-preview");
@@ -1765,39 +1767,59 @@
       return "English";
     }
 
-    function startBrowserSpeech() {
-      if (!browserSpeechAvailable) {
-        voiceHint.textContent = "Browser speech is unavailable here. You can type your order.";
+    function showMicNote(message) {
+      micNote.textContent = message;
+      micNote.classList.toggle("hidden", !message);
+    }
+
+    var activeRec = null;
+    // prefix: why browser speech took over in the middle of a voice order (optional)
+    function startBrowserSpeech(prefix) {
+      if (!browserSpeechAvailable) return;
+      if (activeRec) { // second click stops listening
+        activeRec.stop();
         return;
       }
       var rec = new SpeechRec();
+      var settled = false; // a result or an error message is already on screen
+      activeRec = rec;
+      showMicNote("");
       rec.lang = voiceLangCode();
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       browserMic.disabled = true;
       micBtn.classList.add("listening");
-      voiceHint.textContent = "Listening with browser speech (" + voiceLangLabel() + ")…";
+      voiceHint.textContent = (typeof prefix === "string" ? prefix : "") + "Listening with browser speech (" + voiceLangLabel() + ")…";
       rec.onresult = function (evt) {
         var result = evt.results[evt.resultIndex || 0];
         if (result && result.isFinal && result[0].transcript.trim()) {
+          settled = true;
           review(result[0].transcript);
           voiceHint.textContent = "Transcription complete (browser speech). Review it before sending.";
         }
       };
       function finishListening() {
+        if (activeRec !== rec) return; // a late event from an older recogniser
+        activeRec = null;
         browserMic.disabled = false;
         micBtn.classList.remove("listening");
       }
       function showVoiceError(message) {
+        settled = true;
         finishListening();
         voiceHint.textContent = message;
-        voiceHint.classList.remove("hidden");
       }
-      rec.onend = finishListening;
+      rec.onend = function () {
+        finishListening();
+        if (!settled) voiceHint.textContent = "Nothing heard. Click Mic to try again, or type your order.";
+      };
       rec.onerror = function (event) {
-        showVoiceError(event.error === "service-not-allowed"
-          ? "Voice needs Chrome or Edge"
-          : "Could not capture voice. Check microphone access or type your order.");
+        if (event.error === "service-not-allowed") {
+          showMicNote(NO_VOICE);
+          showVoiceError("You can type your order.");
+          return;
+        }
+        showVoiceError("Could not capture voice. Check microphone access or type your order.");
       };
       try {
         rec.start();
@@ -1809,11 +1831,21 @@
     var graniteMic = window.DWARAPALA_GRANITE_MIC(micBtn, voiceHint, {
       availability: function () { return apiCall("GET", "/demo/speech", undefined, false); },
       shouldUseGranite: function () { return !voiceLangSelect || voiceLangSelect.value === "en"; },
+      browserSpeech: function () { return browserSpeechAvailable; },
+      isListening: function () { return Boolean(activeRec); },
+      // The extra button is only an alternative to Granite Speech; without Granite, Mic itself uses the browser.
+      onEngine: function (usesGranite) {
+        showMicNote("");
+        browserMic.classList.toggle("hidden", !(usesGranite && browserSpeechAvailable));
+      },
+      onNoVoice: function (graniteWorks) {
+        showMicNote(graniteWorks ? voiceLangLabel() + " voice needs Chrome or Edge" : NO_VOICE);
+      },
       onFallbackReady: function (reason) {
         if (!browserSpeechAvailable) return false;
         micBtn.disabled = false;
         micBtn.textContent = "Mic";
-        voiceHint.textContent = reason + " Mic uses browser speech (" + voiceLangLabel() + ").";
+        voiceHint.textContent = (reason ? reason + " " : "") + "Mic uses browser speech (" + voiceLangLabel() + ").";
         return true;
       },
       fallbackClick: startBrowserSpeech,
@@ -1855,10 +1887,7 @@
       });
     });
 
-    if (browserSpeechAvailable) {
-      browserMic.classList.remove("hidden");
-      browserMic.addEventListener("click", startBrowserSpeech);
-    }
+    browserMic.addEventListener("click", startBrowserSpeech);
 
     form.addEventListener("submit", async function (e) {
       e.preventDefault();
