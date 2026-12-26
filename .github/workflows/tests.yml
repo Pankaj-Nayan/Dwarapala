@@ -1,0 +1,36 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The suite needs no secrets, so the job gets read-only access and nothing else.
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pytest:
+    name: pytest # the check name to require in branch protection
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Live Ollama tests are opt-in (RUN_OLLAMA_TESTS=1); here they are skipped.
+      RUN_OLLAMA_TESTS: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run tests
+        run: python -m pytest -ra
