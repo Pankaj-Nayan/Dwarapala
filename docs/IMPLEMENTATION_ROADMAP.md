@@ -328,3 +328,9 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - Restored from v1.3: no PIN prompt on load (only when an action needs it; Not now, Escape, backdrop close; focus returns; label and hint), money with a no-break space (`formatInr`, `keepMoney`) and nowrap amount cells with a minimum width, long KPI totals scaling, the Ask input's accessible name.
 - Landing page untouched: before/after 0 differing pixels at 1440 and 390px (WebGL off for a deterministic frame; two runs of the same build also 0).
 - QA: pytest 274 passed, 1 skipped; 26 routes x 1440 / 390px with 0 console errors and 0 overflow; axe color-contrast 0 violations and a composite-background contrast walk (EN and Kannada) with 0 failures (the same walk finds 7,472 on the broken build); live server smoke with 0 console errors. AD-29.
+
+## UI: no decorative left rules, shared hover effects (branch `ui/remove-rules-add-hover`, 2026-12-26)
+- Every decorative left rule is gone, with its CSS deleted instead of overridden: landing injected text, proof strip, vault status, stats and deck cards; app attack labels, status labels, result cards, "why blocked" panel, alert cards, feed and audit rows, findings, catalogue boxes, mandate banner, chat, KPI dividers, drawer edge and selected rows. State still shows as coloured text and a faint tint. This supersedes the unmerged `ui/remove-red-rules`.
+- New `web/hover.css`, linked last by the app and the landing page, holds all hover and `:focus-visible` rules (buttons, links, rows and cards, icons and markers). 200ms ease-out; reduced motion keeps only the colour change.
+- The reason the Shop Safe family switch is locked was only a hover tooltip; it is now visible text.
+- Landing scene, layout and text unchanged (same text length and page height before and after). AD-30.
