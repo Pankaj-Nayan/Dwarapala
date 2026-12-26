@@ -1,5 +1,7 @@
 # Dwarapala
 
+[![tests](https://github.com/Pankaj-Nayan/Dwarapala/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Pankaj-Nayan/Dwarapala/actions/workflows/tests.yml)
+
 **An AI-agent payment security gateway.** Built for VVCE Hackshetra 3.0 (FinTech / Cybersecurity).
 
 > *Dwarapala* (ದ್ವಾರಪಾಲ): the guardian who stands at a temple door and decides what passes through.
