@@ -340,3 +340,8 @@ The subsequent UPI Shield integration targets 12 modules. Command Center, AI Mod
 - If Granite Speech fails (busy, 5xx, network), browser speech starts listening by itself and asks the user to repeat; except when it was only busy, Mic then stays on browser speech until the page is reloaded.
 - "Use browser speech" shows only as an alternative while Granite Speech is active. With no voice engine, "Voice needs Chrome or Edge, or Granite Speech installed" appears next to Mic. A second click stops listening.
 - Tests: `tests/web/test_mic_fallback.py` drives the real page in a headless Chromium browser with a fake recogniser (skipped when Playwright is not installed).
+
+## CI: tests on every pull request (branch `ci/github-actions-tests`, 2026-12-26)
+- `.github/workflows/tests.yml` runs the suite on Python 3.14 (ubuntu-latest) for every pull request and every push to main. It uses no secrets and has read-only repository access. The check to require in branch protection is `pytest`.
+- Live Ollama tests stay opt-in, and the browser microphone tests are skipped because Playwright is not in `requirements.txt`.
+- Rehearsed in a clean Linux container with no `.env` and no network: 274 passed, 2 skipped.
