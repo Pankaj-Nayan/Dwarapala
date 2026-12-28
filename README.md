@@ -31,11 +31,7 @@
   <a href="docs/DEMO_SCRIPT.md">Demo script</a>
 </p>
 
-<p align="center">
-  <img src="docs/screenshots/readme/landing.webp" alt="Dwarapala's landing page with the 3D temple gate and a live guard OFF versus guard ON run" width="860">
-</p>
-
-<p align="center"><sub>Built for VVCE Hackshetra 3.0 (FinTech / Cybersecurity). The default rail is a local sandbox; Razorpay runs in Test Mode only. No real money moves.</sub></p>
+<p align="center"><sub>The default rail is a local sandbox; Razorpay runs in Test Mode only. No real money moves.</sub></p>
 
 ---
 
@@ -273,18 +269,6 @@ purchases.
 | **Phone web app** | Ask (English/Kannada planner), Shop Safe, Scam Lab, Watch, Black Box, Guard ON vs OFF, Check Before Pay, Hidden-text X-Ray, Family & Alerts, Spending Limits, Agent Door, Mandate Passport, Kannada Shield, Settings | `web/` |
 | **Live 3D landing page** | The story of the problem, the 13 checks, and a live guard OFF vs ON run on the real gateway | `web/landing.html` |
 | **Admin mode** | Cases, analyst labels, thresholds with rollback, trusted-data edits, health, export; every change needs a reason and is audited | `admin/`, `/admin/*` |
-
-## Screenshots
-
-| Guard OFF vs ON | Blocked, with every reason | Hidden-text X-Ray |
-|---|---|---|
-| <img src="docs/screenshots/readme/guard-on-off.webp" alt="The same attack run twice: guard off pays the scammer, guard on blocks it" width="260"> | <img src="docs/screenshots/readme/blocked-reasons.webp" alt="A blocked payment listing each failed check in English and Kannada" width="260"> | <img src="docs/screenshots/readme/xray.webp" alt="Hidden-text X-Ray revealing invisible instructions on a shop page" width="260"> |
-
-| Mandate Passport | Agent Black Box | Family approval |
-|---|---|---|
-| <img src="docs/screenshots/readme/passport.webp" alt="A signed mandate and the tamper demo failing its signature check" width="260"> | <img src="docs/screenshots/readme/blackbox.webp" alt="The hash-chained audit log with the chain verified" width="260"> | <img src="docs/screenshots/readme/family-approval.webp" alt="A payment waiting for the guardian's approval on Telegram" width="260"> |
-
----
 
 ## A 3-minute tour
 
