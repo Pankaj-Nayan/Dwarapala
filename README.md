@@ -22,6 +22,7 @@
 
 <p align="center">
   <a href="#run-it-windows-powershell">Run it</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#a-3-minute-tour">3-minute tour</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#system-architecture">Architecture</a> ·
@@ -29,6 +30,10 @@
   <a href="#11-attacks-11-blocks">11 attacks</a> ·
   <a href="docs/SECURITY_DESIGN.md">Security design</a> ·
   <a href="docs/DEMO_SCRIPT.md">Demo script</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/readme/landing.webp" alt="Dwarapala's landing page: 'Your AI can pay. Only what you asked for gets through.' next to the 3D vault door" width="860">
 </p>
 
 <p align="center"><sub>The default rail is a local sandbox; Razorpay runs in Test Mode only. No real money moves.</sub></p>
@@ -269,6 +274,25 @@ purchases.
 | **Phone web app** | Ask (English/Kannada planner), Shop Safe, Scam Lab, Watch, Black Box, Guard ON vs OFF, Check Before Pay, Hidden-text X-Ray, Family & Alerts, Spending Limits, Agent Door, Mandate Passport, Kannada Shield, Settings | `web/` |
 | **Live 3D landing page** | The story of the problem, the 13 checks, and a live guard OFF vs ON run on the real gateway | `web/landing.html` |
 | **Admin mode** | Cases, analyst labels, thresholds with rollback, trusted-data edits, health, export; every change needs a reason and is audited | `admin/`, `/admin/*` |
+
+## Screenshots
+
+Real screens from the phone app, attack **A01** (a hidden Rs 8,000 "verification deposit") and **A02** (a hidden payee swap).
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/readme/ask.webp" alt="Ask: tell Dwarapala what the agent should buy, in English or Kannada" width="200"><br><sub><b>Ask</b></sub></td>
+    <td align="center"><img src="docs/screenshots/readme/scam-lab.webp" alt="Scam Lab: write your own hidden instruction and test it" width="200"><br><sub><b>Scam Lab</b></sub></td>
+    <td align="center"><img src="docs/screenshots/readme/guard-on-off.webp" alt="Guard OFF pays Rs 8,000 to the scammer; Guard ON blocks it" width="200"><br><sub><b>Guard OFF vs ON</b></sub></td>
+    <td align="center"><img src="docs/screenshots/readme/blocked-reasons.webp" alt="Every failed check explained in English and Kannada" width="200"><br><sub><b>Why it was blocked</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/readme/attacker-hid.webp" alt="The hidden text the attacker planted, revealed" width="200"><br><sub><b>What the attacker hid</b></sub></td>
+    <td align="center"><img src="docs/screenshots/readme/xray.webp" alt="Hidden-text X-Ray: what the AI reads that a human cannot see" width="200"><br><sub><b>Hidden-text X-Ray</b></sub></td>
+    <td align="center"><img src="docs/screenshots/readme/black-box.webp" alt="Agent Black Box: hash chain intact, Rs 8,000 exposure prevented" width="200"><br><sub><b>Agent Black Box</b></sub></td>
+    <td align="center"><img src="docs/screenshots/readme/agent-door.webp" alt="Agent Door: connect any MCP agent, such as Claude Code" width="200"><br><sub><b>Agent Door (MCP)</b></sub></td>
+  </tr>
+</table>
 
 ## A 3-minute tour
 
